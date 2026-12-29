@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { I18nProvider } from './i18n'
+import { startBackgroundMusicOnFirstInteraction } from './lib/backgroundMusic'
 
 // /admin (the staff dashboards) and /login (the shared staff login) load on demand.
 // /account (old customer accounts) no longer exists: customers book without an account.
@@ -39,6 +40,8 @@ if (isAdmin || isStaffLogin) {
     document.documentElement.classList.add('js-anim')
   }
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+  // background music: public website only, starts on the visitor's first click / tap
+  startBackgroundMusicOnFirstInteraction()
 
   root.render(
     <StrictMode>

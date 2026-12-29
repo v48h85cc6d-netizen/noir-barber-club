@@ -7,3 +7,6 @@
 /login
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/audio/*
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: audio/mpeg

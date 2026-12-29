@@ -116,6 +116,8 @@ Free times respect shop hours (Mon–Sat 09:00–20:00, Sunday closed), each bar
 - One-time dates and recurring weekdays (until changed or removed). A one-time *ON* re-opens a single date of a recurring rule. Two active recurring rules may not share a weekday. Every rule stores who created and last changed it, and when.
 - Existing appointments are never cancelled or changed by availability rules.
 
+**Background music** — `public/audio/yusuf-barber-background.mp3` (the supplied track) plays on the **public website only**, from the visitor's first click or tap (browsers do not allow sound before that). One audio element for the whole visit, looping, never restarted while moving between sections or opening booking / dialogs. No player controls. Never loaded on `/login` or the dashboards. The path is root-relative, so it works on any Netlify / Vercel address and the final domain. Code: `src/lib/backgroundMusic.ts`. Licensing the commercial track for business use is the shop's responsibility.
+
 **No accidental zoom** — the whole app (site, booking, login, both dashboards) keeps its scale: fixed viewport scale, no double-tap zoom (`touch-action: manipulation`), two-finger pinch stopped, and form fields use 16 px text on touch screens (iOS Safari otherwise zooms in when a field is tapped). Scrolling, swipes, sliders and taps are unchanged. Note: this also stops deliberate pinch-zoom, which some visually impaired visitors rely on; it was requested, and can be removed in `index.html` / `src/main.tsx` / `src/index.css`.
 
 **Languages** — every text on the site, in booking and in both dashboards is in all five languages, from one central place. TypeScript refuses to build if any language is missing a key.

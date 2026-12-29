@@ -17,7 +17,7 @@ export function Customers() {
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    const digits = q.replace(/\D/g, '')
+    const digits = /^[\d\s+()-]{3,}$/.test(q.trim()) ? q.replace(/\D/g, '') : ''
     return data.clients
       .filter((c) => !needle || `${c.firstName} ${c.lastName}`.toLowerCase().includes(needle) || (digits && c.phone.replace(/\D/g, '').includes(digits)))
       .map((c) => {

@@ -1,7 +1,7 @@
 /**
- * Rule checks for the DEMO auth and booking services (no browser needed).
+ * Rule checks for the DEMO booking services (no browser needed).
  * Run: npm run test:demo
- * localStorage / sessionStorage are replaced by in-memory stand-ins.
+ * localStorage is replaced by an in-memory stand-in.
  */
 class MemStorage {
   private m = new Map<string, string>()
@@ -29,9 +29,10 @@ Object.assign(globalThis, {
   }),
 })
 
-const { auth, hashPassword } = await import('../src/demo/auth')
+const { auth } = await import('../src/demo/auth')
 const { readDb, resetDb, updateDb } = await import('../src/demo/db')
-const { cancelBooking, createBooking, customerAppointments, getSlots, toKey, fromKey } = await import('../src/demo/bookings')
+const B = await import('../src/demo/bookings')
+const { summary, revenueOf } = await import('../src/admin/data/select')
 
 let pass = 0
 let fail = 0
@@ -41,169 +42,127 @@ const ok = (cond: unknown, msg: string) => {
   console.log(`${cond ? 'PASS' : 'FAIL'} ${msg}`)
 }
 
-resetDb()
+/* ——— a fixed day: next Monday, "now" is 07:00 that morning ——— */
+const base = new Date()
+const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + ((8 - base.getDay()) % 7 || 7))
+const now = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 7, 0)
+const day = B.toKey(monday)
+const sunday = B.toKey(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6))
+const guest = { firstName: 'Ilir', lastName: 'Hoxha', phone: '+389 70 555 111' }
 
-// ——— built-in logins ———
-ok(auth.signIn('Owner@gmail.com', 'Owner112233', 'owner').ok, 'owner logs in with Owner@gmail.com / Owner112233')
-ok(auth.getSession()?.role === 'owner', 'owner session has role owner')
-auth.signOut()
-ok(auth.getSession() === null, 'sign-out ends the session')
-const b = auth.signIn('Barber@gmail.com', 'Barber@gmail.com', 'barber')
-ok(b.ok && b.value.barberId === 'idris', 'barber logs in with Barber@gmail.com and is Idris')
-auth.signOut()
-ok(!auth.signIn('Owner@gmail.com', 'wrong-password', 'owner').ok, 'wrong password is refused')
-const wa = auth.signIn('Barber@gmail.com', 'Barber@gmail.com', 'owner')
-ok(!wa.ok && wa.error === 'wrong_area', 'barber credentials do not open the owner login')
-ok(!auth.signIn('Owner@gmail.com', 'Owner112233', 'customer').ok, 'owner credentials do not open the customer login')
-ok(auth.getSession() === null, 'a refused login leaves nobody signed in')
+resetDb({ empty: true })
 
-// ——— staff entrance (/staff-login): role from the stored account ———
-const so = auth.signInStaff('Owner@gmail.com', 'Owner112233')
-ok(so.ok && so.value.role === 'owner', 'staff sign-in: owner account → owner session')
+/* ——— staff logins (customers have none) ——— */
+ok(auth.signIn('owner@gmail.com', 'Owner112233', 'owner').ok, 'Yusuf signs in with the owner login')
+ok(auth.getSession()?.barberId === 'yusuf', 'the owner account is Yusuf')
 auth.signOut()
-const sb = auth.signInStaff('Barber@gmail.com', 'Barber@gmail.com')
-ok(sb.ok && sb.value.role === 'barber' && !!sb.value.barberId, 'staff sign-in: barber account → barber session with its own profile')
+const bs = auth.signIn('barber@gmail.com', 'Barber@gmail.com', 'barber')
+ok(bs.ok && bs.value.barberId === 'besir', 'Besir signs in with the barber login')
 auth.signOut()
-const sw = auth.signInStaff('Barber@gmail.com', 'wrong-password')
-ok(!sw.ok && sw.error === 'invalid_credentials' && auth.getSession() === null, 'staff sign-in: wrong password → invalid, no session')
+ok(!auth.signIn('barber@gmail.com', 'Barber@gmail.com', 'owner').ok, 'barber credentials do not open the owner login')
+ok(!auth.signIn('owner@gmail.com', 'wrong', 'owner').ok, 'wrong password is refused')
 
-// ——— registration ———
-const bad = auth.startRegistration({ name: 'A', email: 'nope', phone: '12', password: 'short', confirm: 'other' })
-ok(!bad.ok && bad.fields?.name && bad.fields.email && bad.fields.phone && bad.fields.password && bad.fields.confirm, 'registration validates every field')
-const mism = auth.startRegistration({ name: 'Ana Test', email: 'ana@example.com', phone: '+31 6 1111 2222', password: 'password123', confirm: 'password124' })
-ok(!mism.ok && mism.fields?.confirm === 'password_mismatch', 'password confirmation must match')
-const pend = auth.startRegistration({ name: 'Ana Test', email: 'Ana@Example.com', phone: '+31 6 1111 2222', password: 'password123', confirm: 'password123' })
-ok(pend.ok && !readDb().accounts.some((a) => a.email === 'ana@example.com'), 'sign-up only creates a PENDING registration, no account yet')
-ok(auth.getSession() === null, 'no session before the email is verified')
-const unv = auth.signIn('ana@example.com', 'password123', 'customer')
-ok(!unv.ok && unv.error === 'unverified', 'an unverified customer cannot sign in')
-ok(!JSON.stringify(window.localStorage.getItem('noir.demo.pending')).includes('password123'), 'the pending registration keeps only a password digest')
-const ana = auth.completeRegistration('ana@example.com')
-ok(ana.ok && ana.value.role === 'customer', 'after verification the CUSTOMER account is created and signed in')
-ok(!!readDb().accounts.find((a) => a.email === 'ana@example.com')?.emailVerifiedAt, 'the account is marked as email-verified')
-ok(!auth.completeRegistration('nobody@example.com').ok, 'no account without a pending registration')
-ok(readDb().accounts.find((a) => a.email === 'ana@example.com')?.passwordHash === hashPassword('ana@example.com', 'password123'), 'password is stored as a digest, not plain text')
-auth.signOut()
-const dup = auth.startRegistration({ name: 'Ana Two', email: 'ana@example.com', phone: '+31 6 1111 3333', password: 'password123', confirm: 'password123' })
-ok(!dup.ok && dup.error === 'email_taken', 'duplicate email is refused')
-const dupOwner = auth.startRegistration({ name: 'Fake Owner', email: 'owner@gmail.com', phone: '+31 6 1111 4444', password: 'password123', confirm: 'password123' })
-ok(!dupOwner.ok, 'nobody can register over the owner email')
-ok(readDb().accounts.find((a) => a.email === 'owner@gmail.com')?.role === 'owner', 'built-in owner account is untouched')
-// the register input has no role field at all; extra properties are ignored
-auth.startRegistration({ name: 'Sneaky', email: 'sneaky@example.com', phone: '+31 6 1111 5555', password: 'password123', confirm: 'password123', role: 'owner' } as never)
-const sneaky = auth.completeRegistration('sneaky@example.com')
-ok(sneaky.ok && sneaky.value.role === 'customer', 'a "role" sent with sign-up is ignored: always customer')
-auth.signOut()
-
-const sc = auth.signInStaff('ana@example.com', 'password123')
-ok(!sc.ok && sc.error === 'not_staff' && auth.getSession() === null, 'staff sign-in: a CUSTOMER account → "no staff access", no session created')
-auth.startRegistration({ name: 'Pending Person', email: 'pending@example.com', phone: '+31 6 1111 6666', password: 'password123', confirm: 'password123' })
-ok(auth.signInStaff('pending@example.com', 'password123').ok === false && auth.getSession() === null, 'staff sign-in: an unverified customer registration → refused')
-
-// ——— booking ———
+/* ——— catalogue ——— */
 const d0 = readDb()
-// a day 3+ days ahead on which Idris works, and a free slot
-let day = ''
-let time = ''
-for (let i = 3; i < 20 && !time; i++) {
-  const dt = new Date()
-  dt.setDate(dt.getDate() + i)
-  const free = getSlots(d0, 'idris', dt, 45).find((s) => s.available)
-  if (free) {
-    day = toKey(dt)
-    time = free.time
-  }
-}
-ok(!!time, `found a free slot for Idris (${day} ${time})`)
-ok(!createBooking(null, { barberId: 'idris', serviceId: 'skin-fade', date: day, time, note: '' }).ok, 'booking without signing in is refused')
-const ownerS = (auth.signIn('Owner@gmail.com', 'Owner112233', 'owner'), auth.getSession())
-const asOwner = createBooking(ownerS, { barberId: 'idris', serviceId: 'skin-fade', date: day, time, note: '' })
-ok(!asOwner.ok && asOwner.error === 'not_customer', 'staff accounts cannot book as customers')
-auth.signOut()
+ok(d0.barbers.length === 2 && d0.barbers.map((b) => b.name).join() === 'Yusuf,Besir', 'exactly two barbers: Yusuf and Besir')
+const price = Object.fromEntries(d0.services.map((s) => [s.id, [s.price, s.duration]]))
+ok(
+  JSON.stringify(price) ===
+    JSON.stringify({ 'fade-haircut': [400, 30], 'classic-haircut': [350, 25], 'beard-trim': [200, 15], 'hair-wash': [100, 5], 'face-mask': [300, null], waxing: [250, null] }),
+  'services, prices (MKD) and durations as specified; face mask and waxing have no duration',
+)
+ok(!B.isBookable(d0.services.find((s) => s.id === 'face-mask')!), 'a service without duration is not bookable')
 
-auth.signIn('ana@example.com', 'password123', 'customer')
-const anaS = auth.getSession()
-const first = createBooking(anaS, { barberId: 'idris', serviceId: 'skin-fade', date: day, time, note: 'Short on top' })
-ok(first.ok && /^NB-[A-Z0-9]{6}$/.test(first.ok ? first.appointment.ref! : ''), 'customer books and gets a reference')
-const again = createBooking(anaS, { barberId: 'idris', serviceId: 'skin-fade', date: day, time, note: '' })
-ok(!again.ok && again.error === 'slot_taken', 'the same slot cannot be booked twice')
-ok(getSlots(readDb(), 'idris', fromKey(day), 45).find((s) => s.time === time)?.available === false, 'the booked time shows as taken')
-auth.signOut()
+/* ——— totals ——— */
+const tot = B.totals(d0, ['fade-haircut', 'beard-trim', 'hair-wash'])
+ok(tot.price === 700 && tot.duration === 50, 'fade + beard + wash = 700 MKD and 50 min')
+ok(B.totals(d0, ['classic-haircut', 'face-mask']).unbookable.includes('face-mask'), 'a total with face mask reports it as unbookable')
 
-auth.signIn('sneaky@example.com', 'password123', 'customer')
-const otherS = auth.getSession()
-const clash = createBooking(otherS, { barberId: 'idris', serviceId: 'signature-cut', date: day, time, note: '' })
-ok(!clash.ok && clash.error === 'slot_taken', 'a second customer cannot book the same barber at the same time')
-// overlapping start (15 min later) is also refused
-const [hh, mm] = time.split(':').map(Number)
-const overlap = `${String(hh + Math.floor((mm + 15) / 60)).padStart(2, '0')}:${String((mm + 15) % 60).padStart(2, '0')}`
-const ov = createBooking(otherS, { barberId: 'idris', serviceId: 'buzz-cut', date: day, time: overlap, note: '' })
-ok(!ov.ok && ov.error === 'slot_taken', 'an overlapping time with the same barber is refused')
-ok(customerAppointments(readDb(), otherS).length === 0, 'customer B cannot see customer A’s appointments')
-const anaAppt = first.ok ? first.appointment.id : ''
-const steal = cancelBooking(otherS, anaAppt)
-ok(!steal.ok && steal.error === 'forbidden', 'customer B cannot cancel customer A’s appointment')
-auth.signOut()
+/* ——— hours ——— */
+ok(B.getSlots(d0, 'yusuf', B.fromKey(sunday), 30, now).length === 0, 'Sunday: closed, no times')
+const mon = B.getSlots(d0, 'yusuf', monday, 30, now)
+ok(mon[0]?.time === '09:00' && mon.at(-1)?.time === '19:30', 'Monday 30-min times run 09:00 … 19:30 (ends by 20:00)')
+ok(!B.getSlots(d0, 'yusuf', monday, 50, now).some((s) => s.time === '19:15'), 'a 50-min booking cannot start at 19:15 (would end after 20:00)')
 
-// an account without a verified email cannot book (e.g. older demo data)
+/* ——— booking ——— */
+const r1 = await B.createBooking({ ...guest, serviceIds: ['fade-haircut', 'beard-trim'], barberId: 'yusuf', date: day, time: '10:00' }, now)
+ok(r1.ok, 'guest books fade + beard with Yusuf at 10:00 (no account)')
+if (!r1.ok) throw new Error('booking failed')
+ok(/^YB-[A-Z2-9]{8}$/.test(r1.appointment.ref), `unique reference ${r1.appointment.ref}`)
+ok(r1.appointment.price === 600 && r1.appointment.duration === 45, 'stored total 600 MKD, 45 min')
+ok(readDb().clients.some((c) => c.firstName === 'Ilir' && c.phone === guest.phone), 'the customer is recorded with name and phone')
+
+const slots = B.getSlots(readDb(), 'yusuf', monday, 30, now)
+ok(!slots.find((s) => s.time === '10:00')?.available && !slots.find((s) => s.time === '10:30')?.available, 'the 10:00–10:45 interval is no longer offered')
+ok(slots.find((s) => s.time === '09:30')?.available, '09:30 (ends 10:00) is still free')
+ok(!slots.find((s) => s.time === '09:45')?.available, '09:45 for 30 min would overlap and is not offered')
+ok(B.getSlots(readDb(), 'besir', monday, 30, now).find((s) => s.time === '10:00')?.available, 'Besir’s own diary is independent: 10:00 still free for him')
+
+const dbl = await B.createBooking({ ...guest, firstName: 'Arben', phone: '+389 71 000 222', serviceIds: ['classic-haircut'], barberId: 'yusuf', date: day, time: '10:15' }, now)
+ok(!dbl.ok && dbl.error === 'slot_taken', 'an overlapping booking is refused (slot_taken)')
+
+const race = await Promise.all([
+  B.createBooking({ ...guest, firstName: 'Samir', phone: '+389 72 111 333', serviceIds: ['classic-haircut'], barberId: 'besir', date: day, time: '12:00' }, now),
+  B.createBooking({ ...guest, firstName: 'Mehmet', phone: '+389 72 444 555', serviceIds: ['fade-haircut'], barberId: 'besir', date: day, time: '12:00' }, now),
+])
+ok(race.filter((r) => r.ok).length === 1 && race.some((r) => !r.ok && r.error === 'slot_taken'), 'two simultaneous bookings for the same time: exactly one wins')
+
+const unb = await B.createBooking({ ...guest, serviceIds: ['face-mask'], barberId: 'yusuf', date: day, time: '15:00' }, now)
+ok(!unb.ok && unb.error === 'service_unavailable', 'a service without duration cannot be booked online')
+const sun = await B.createBooking({ ...guest, serviceIds: ['beard-trim'], barberId: 'yusuf', date: sunday, time: '10:00' }, now)
+ok(!sun.ok, 'booking on Sunday is refused')
+const late = await B.createBooking({ ...guest, serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '07:15' }, now)
+ok(!late.ok, 'booking outside working hours is refused')
+const bad = await B.createBooking({ firstName: '', lastName: 'X', phone: '12', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
+ok(!bad.ok && bad.error === 'invalid_details', 'missing name / invalid phone is refused')
+
+/* ——— breaks and blocks ——— */
 updateDb((d) => {
-  delete d.accounts.find((a) => a.email === 'sneaky@example.com')!.emailVerifiedAt
+  d.barbers.find((b) => b.id === 'besir')!.breaks.push({ id: 'br1', day: monday.getDay(), start: '13:00', end: '14:00' })
 })
-const unverifiedBook = createBooking(otherS, { barberId: 'lucas', serviceId: 'skin-fade', date: day, time, note: '' })
-ok(!unverifiedBook.ok && unverifiedBook.error === 'unverified', 'a customer without a verified email cannot book')
-ok(!auth.signIn('sneaky@example.com', 'password123', 'customer').ok, 'an unverified account cannot sign in')
+ok(!B.getSlots(readDb(), 'besir', monday, 30, now).some((s) => s.time >= '12:45' && s.time < '14:00'), 'a weekly break (13:00–14:00) removes those times, also 12:45 for 30 min')
 updateDb((d) => {
-  d.accounts.find((a) => a.email === 'sneaky@example.com')!.emailVerifiedAt = new Date().toISOString()
+  d.barbers.find((b) => b.id === 'yusuf')!.blocks.push({ id: 'bl1', from: day, to: day, reason: 'holiday' })
 })
-
-// ——— visibility to staff ———
-ok(readDb().appointments.some((a) => a.id === anaAppt && a.barberId === 'idris' && a.status === 'booked'), 'the booking is in the shared data (owner + Idris see it)')
-
-// ——— cancellation rules ———
-auth.signIn('ana@example.com', 'password123', 'customer')
-ok(cancelBooking(auth.getSession(), anaAppt).ok, 'customer cancels own appointment (more than 24h ahead)')
-ok(readDb().appointments.find((a) => a.id === anaAppt)?.status === 'cancelled', 'status is now cancelled')
-// a booking within 24h cannot be cancelled online
-const soonId = updateDb((d) => {
-  const s = auth.getSession()!
-  const start = new Date(Date.now() + 5 * 3600_000)
-  d.appointments.push({ id: 'ab-soon', ref: 'NB-SOON00', clientId: s.clientId!, barberId: 'lucas', serviceId: 'skin-fade', start: start.toISOString(), duration: 45, price: 48, status: 'booked', source: 'online' })
-  return 'ab-soon'
-})
-const late = cancelBooking(auth.getSession(), soonId)
-ok(!late.ok && late.error === 'too_late', 'cancelling within 24 hours is refused online')
-auth.signOut()
-
-// ——— deactivated account ———
+ok(!B.worksOn(readDb(), 'yusuf', monday) && B.getSlots(readDb(), 'yusuf', monday, 30, now).length === 0, 'a whole-day block closes Yusuf’s day')
 updateDb((d) => {
-  d.accounts.find((a) => a.email === 'sneaky@example.com')!.active = false
+  d.barbers.find((b) => b.id === 'yusuf')!.blocks = []
 })
-const off = auth.signIn('sneaky@example.com', 'password123', 'customer')
-ok(!off.ok && off.error === 'inactive', 'a deactivated account cannot sign in')
 
-// ——— barber status rules (booking rules on top of the allowed transitions) ———
-const { barberOptions, barberStatusCheck } = await import('../src/admin/data/store')
-const base = { id: 'x', clientId: 'c', barberId: 'idris', serviceId: 'skin-fade', duration: 45, price: 48, source: 'online' as const }
-const future = { ...base, status: 'booked' as const, start: new Date(Date.now() + 48 * 3600_000).toISOString() }
-const started = { ...base, status: 'confirmed' as const, start: new Date(Date.now() - 10 * 60_000).toISOString() }
-ok(barberOptions(future).includes('confirmed') && barberOptions(future).includes('cancelled'), 'barber can confirm or cancel a future appointment')
-ok(!barberOptions(future).includes('completed'), 'barber cannot complete an appointment that has not started')
-ok(barberOptions(started).includes('completed') && !barberOptions(started).includes('cancelled'), 'once started: barber can complete, no longer cancel')
-ok(barberOptions({ ...base, status: 'completed', start: started.start }).length === 0, 'a completed appointment is final for the barber')
-// the reported bug: started early (in the chair before the booked time) → Done must be allowed
-const early = { ...base, status: 'in_chair' as const, start: new Date(Date.now() + 20 * 60_000).toISOString() }
-ok(barberStatusCheck(early, 'completed', 'idris') === null, 'Done on an appointment started EARLY is allowed (the reported bug)')
-ok(barberStatusCheck({ ...early, status: 'confirmed' }, 'completed', 'idris') === 'not_started', 'completing without starting waits for the booked time (specific reason)')
-ok(barberStatusCheck({ ...early, status: 'arrived' }, 'in_chair', 'idris') === null, 'Start on the same day before the booked time is allowed')
-ok(barberStatusCheck(early, 'completed', 'lucas') === 'not_yours', 'another barber cannot complete it (not_yours)')
-ok(barberStatusCheck(early, 'completed', undefined) === 'not_yours', 'no barber identity → refused')
-ok(barberStatusCheck(started, 'cancelled', 'idris') === 'cancel_after_start', 'cancel after start → specific reason')
-ok(barberStatusCheck({ ...future }, 'arrived', 'idris') === 'not_today', 'arrival two days early → specific reason')
+/* ——— managing without an account ——— */
+const ref = r1.appointment.ref
+ok(!!B.findBooking(` ${ref.toLowerCase()} `, { phone: '+38970555111' }, now), 'reference + phone finds the booking (case, spaces and phone format tolerant)')
+ok(B.findBooking(ref, { phone: '+389 70 999 999' }, now) === null, 'a wrong phone finds nothing')
+ok(B.findBooking(ref, { code: r1.manageCode }, now) !== null, 'the private manage code also works')
+ok(B.findBooking('YB-AAAAAAAA', { phone: guest.phone }, now) === null, 'an unknown reference finds nothing')
+const wrong = await B.cancelByCustomer(ref, { phone: '+389 70 000 000' }, now)
+ok(!wrong.ok && wrong.error === 'not_found', 'cancelling with a wrong phone is refused')
+const c = await B.cancelByCustomer(ref, { phone: guest.phone }, now)
+ok(c.ok && c.view.status === 'cancelled', 'the customer cancels with reference + phone')
+const ca = readDb().appointments.find((a) => a.ref === ref)!
+ok(ca.cancelled?.by === 'customer' && !!ca.cancelled.at, 'who cancelled and when is recorded')
+ok(B.getSlots(readDb(), 'yusuf', monday, 45, now).find((s) => s.time === '10:00')?.available, 'the cancelled interval is free again at once')
+const again = await B.createBooking({ ...guest, firstName: 'Luka', phone: '+389 75 123 123', serviceIds: ['fade-haircut', 'beard-trim'], barberId: 'yusuf', date: day, time: '10:00' }, now)
+ok(again.ok, 'someone else can book the released time')
+const twice = await B.cancelByCustomer(ref, { phone: guest.phone }, now)
+ok(!twice.ok && twice.error === 'already_cancelled', 'cancelling twice is refused')
+const started = await B.cancelByCustomer(again.ok ? again.appointment.ref : '', { code: again.ok ? again.manageCode : '' }, new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 10, 5))
+ok(!started.ok && started.error === 'too_late', 'after the start the customer can no longer cancel online')
 
-// ——— reset ———
-resetDb()
-ok(!readDb().accounts.some((a) => a.role === 'customer'), 'reset removes demo customers')
-ok(auth.signIn('Owner@gmail.com', 'Owner112233', 'owner').ok, 'built-in owner login still works after reset')
+/* ——— revenue: only completed AND paid ——— */
+const ids = readDb().appointments.map((a) => a.id)
+updateDb((d) => {
+  const [a, b2, c2] = d.appointments.filter((x) => x.status === 'booked')
+  a.status = 'completed'
+  a.payment = { amount: a.price, at: now.toISOString(), byName: 'Yusuf', byRole: 'owner' }
+  b2.status = 'completed' // completed, not paid
+  if (c2) c2.status = 'cancelled'
+})
+const list = readDb().appointments.filter((a) => ids.includes(a.id))
+const paidAmount = list.find((a) => a.payment)!.payment!.amount
+ok(revenueOf(list) === paidAmount, `revenue counts only the completed + paid appointment (${paidAmount} MKD)`)
+const s = summary(list)
+ok(s.unpaid === 1 && s.completed === 2, 'summary: 2 completed, 1 of them unpaid')
 
 console.log(`\n${pass} passed, ${fail} failed`)
-process.exit(fail ? 1 : 0)
+if (fail) process.exit(1)

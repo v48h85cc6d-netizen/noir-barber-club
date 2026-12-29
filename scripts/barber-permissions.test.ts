@@ -1,11 +1,37 @@
 /**
- * Appointment status authorization for EVERY barber account (no individual
- * barber special-cased). Uses the shared authorizeStatusChange() the store
- * uses. Run: npm run test:permissions
+ * Permission rules of the dashboards (no browser needed).
+ * Run: npm run test:permissions
+ * Checks the same functions the dashboard store uses for every action.
  */
-import { createDemoData } from '../src/admin/data/seed'
-import { authorizeStatusChange } from '../src/admin/data/store'
-import type { DemoData } from '../src/admin/data/types'
+class MemStorage {
+  private m = new Map<string, string>()
+  getItem(k: string) {
+    return this.m.has(k) ? this.m.get(k)! : null
+  }
+  setItem(k: string, v: string) {
+    this.m.set(k, String(v))
+  }
+  removeItem(k: string) {
+    this.m.delete(k)
+  }
+  clear() {
+    this.m.clear()
+  }
+}
+const target = new EventTarget()
+Object.assign(globalThis, {
+  window: Object.assign(globalThis, {
+    localStorage: new MemStorage(),
+    sessionStorage: new MemStorage(),
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    dispatchEvent: target.dispatchEvent.bind(target),
+  }),
+})
+
+const { readDb, resetDb } = await import('../src/demo/db')
+const { authorizePayment, authorizeStatusChange, barberStatusCheck, scopeForBarber } = await import('../src/admin/data/store')
+const { revenueOf } = await import('../src/admin/data/select')
 
 let pass = 0
 let fail = 0
@@ -15,60 +41,49 @@ const ok = (cond: unknown, msg: string) => {
   console.log(`${cond ? 'PASS' : 'FAIL'} ${msg}`)
 }
 
-const now = new Date('2026-11-24T09:40:00')
-const d: DemoData = createDemoData(now)
+resetDb() // sample data: ~6 weeks of appointments for both barbers
+const d = readDb()
+const owner = { userId: 'u-yusuf', role: 'owner' as const }
+const besir = { userId: 'u-besir', role: 'barber' as const }
+const now = new Date()
 
-// give every existing barber profile a login (what the owner does with “Create login”) …
-for (const b of d.barbers) {
-  if (d.accounts.some((a) => a.barberId === b.id)) continue
-  d.accounts.push({ id: `u-${b.id}`, role: 'barber', email: `${b.id}@example.com`, name: b.name, phone: b.phone, passwordHash: 'x', createdAt: now.toISOString(), active: true, barberId: b.id })
-}
-// … and add a NEW barber with a login, created the same way as “Create barber account”
-d.barbers.push({ ...d.barbers[1], id: 'nora', name: 'Nora Vale', image: '', timeOff: [] })
-d.accounts.push({ id: 'u-nora', role: 'barber', email: 'nora@example.com', name: 'Nora Vale', phone: '+31 6 0000 9999', passwordHash: 'x', createdAt: now.toISOString(), active: true, barberId: 'nora' })
+const future = (barberId: string) => d.appointments.find((a) => a.barberId === barberId && a.status === 'booked' && new Date(a.start) > now)!
+const completed = (barberId: string) => d.appointments.find((a) => a.barberId === barberId && a.status === 'completed')!
 
-// one appointment per barber, in the chair (Done allowed), started 5 minutes ago
-const barberAccounts = d.accounts.filter((a) => a.role === 'barber')
-const apptOf: Record<string, string> = {}
-for (const acc of barberAccounts) {
-  const id = `perm-${acc.barberId}`
-  d.appointments.push({ id, clientId: d.clients[0].id, barberId: acc.barberId!, serviceId: 'skin-fade', start: new Date(now.getTime() - 5 * 60_000).toISOString(), duration: 45, price: 48, status: 'in_chair', source: 'online' })
-  apptOf[acc.barberId!] = id
-}
-const sessionOf = (accId: string) => {
-  const a = d.accounts.find((x) => x.id === accId)!
-  return { userId: a.id, role: a.role as 'owner' | 'barber' }
-}
+/* ——— status changes ——— */
+ok(authorizeStatusChange(d, owner, future('besir').id, 'cancelled').ok, 'Yusuf may cancel Besir’s appointment')
+ok(authorizeStatusChange(d, owner, future('yusuf').id, 'cancelled').ok, 'Yusuf may cancel his own appointment')
+ok(authorizeStatusChange(d, besir, future('besir').id, 'cancelled').ok, 'Besir may cancel his own future appointment')
+const foreign = authorizeStatusChange(d, besir, future('yusuf').id, 'cancelled')
+ok(!foreign.ok && foreign.reason === 'forbidden', 'Besir may NOT cancel or change Yusuf’s appointment')
+ok(!authorizeStatusChange(d, besir, future('yusuf').id, 'completed').ok, 'Besir may NOT complete Yusuf’s appointment')
+const past = { ...future('besir'), status: 'confirmed' as const, start: new Date(now.getTime() - 3600_000).toISOString() }
+ok(barberStatusCheck(past, 'cancelled', 'besir', now) === 'cancel_after_start', 'Besir cannot cancel an appointment that has already started')
+ok(!authorizeStatusChange(d, { userId: 'u-nobody', role: 'owner' }, future('besir').id, 'cancelled').ok, 'an unknown account is refused')
+ok(!authorizeStatusChange(d, { userId: 'u-besir', role: 'owner' }, future('yusuf').id, 'cancelled').ok, 'Besir claiming the owner role is refused (role re-read from the account)')
 
-console.log(`barber accounts under test: ${barberAccounts.map((a) => `${a.name} (${a.barberId})`).join(', ')}`)
-for (const acc of barberAccounts) {
-  const s = sessionOf(acc.id)
-  const own = authorizeStatusChange(d, s, apptOf[acc.barberId!], 'completed', now)
-  ok(own.ok, `${acc.name}: completes own appointment → allowed`)
-  for (const other of barberAccounts.filter((x) => x.id !== acc.id)) {
-    const r = authorizeStatusChange(d, s, apptOf[other.barberId!], 'completed', now)
-    ok(!r.ok && r.reason === 'forbidden' && r.detail === 'not_yours', `${acc.name}: completing ${other.name}'s appointment → rejected (not_yours)`)
-  }
-}
+/* ——— cash ——— */
+ok(authorizePayment(d, besir, completed('besir').id).ok, 'Besir may record cash for his own completed appointment')
+ok(!authorizePayment(d, besir, completed('yusuf').id).ok, 'Besir may NOT record cash for Yusuf’s appointment')
+ok(authorizePayment(d, owner, completed('besir').id).ok, 'Yusuf may record cash for Besir’s appointment')
+const notDone = authorizePayment(d, owner, future('yusuf').id)
+ok(!notDone.ok && notDone.detail === 'not_completed', 'cash can only be recorded for a completed appointment')
 
-// owner: every barber's appointment
-const owner = d.accounts.find((a) => a.role === 'owner')!
-for (const acc of barberAccounts) ok(authorizeStatusChange(d, sessionOf(owner.id), apptOf[acc.barberId!], 'completed', now).ok, `owner: completes ${acc.name}'s appointment → allowed`)
-ok(authorizeStatusChange(d, sessionOf(owner.id), apptOf['nora'], 'cancelled', now).ok, 'owner: may correct any status (unchanged owner rights)')
-
-// identity is resolved from the data, not trusted from the session
-const lucas = barberAccounts.find((a) => a.barberId === 'lucas')!
-ok(!authorizeStatusChange(d, { userId: lucas.id, role: 'owner' }, apptOf['idris'], 'completed', now).ok, 'a barber session claiming the owner role is rejected')
-ok(!authorizeStatusChange(d, { userId: 'u-nobody', role: 'barber' }, apptOf['lucas'], 'completed', now).ok, 'an unknown account is rejected')
-lucas.active = false
-ok(!authorizeStatusChange(d, sessionOf(lucas.id), apptOf['lucas'], 'completed', now).ok, 'a deactivated barber account is rejected, even on its own appointment')
-lucas.active = true
-const nora = d.accounts.find((a) => a.id === 'u-nora')!
-nora.barberId = 'deleted-profile'
-const orphan = authorizeStatusChange(d, sessionOf(nora.id), apptOf['nora'], 'completed', now)
-ok(!orphan.ok && orphan.detail === 'no_profile', 'an account whose barber profile is missing is rejected (no_profile)')
-nora.barberId = 'nora'
-ok(authorizeStatusChange(d, sessionOf(nora.id), apptOf['nora'], 'completed', now).ok, 'relinked: the new barber completes own appointment again')
+/* ——— financial privacy: what Besir’s screen receives ——— */
+const mine = scopeForBarber(d, 'besir', 'u-besir')
+ok(mine.appointments.length > 0 && mine.appointments.every((a) => a.barberId === 'besir'), 'Besir receives only his own appointments')
+ok(!mine.appointments.some((a) => a.barberId === 'yusuf'), 'not a single appointment (or payment) of Yusuf is in Besir’s data')
+ok(mine.barbers.length === 1 && mine.barbers[0].id === 'besir', 'Besir receives only his own barber profile and schedule')
+ok(mine.accounts.length === 1 && mine.accounts[0].id === 'u-besir', 'Besir receives no other login (no owner password digest)')
+ok(mine.audit.length === 0, 'Besir receives no activity log')
+const myClients = new Set(mine.appointments.map((a) => a.clientId))
+ok(mine.clients.every((c) => myClients.has(c.id)), 'Besir receives only customers he has served or will serve')
+const totalShop = revenueOf(d.appointments)
+const yusufRev = revenueOf(d.appointments.filter((a) => a.barberId === 'yusuf'))
+const besirRev = revenueOf(d.appointments.filter((a) => a.barberId === 'besir'))
+ok(totalShop === yusufRev + besirRev && yusufRev > 0, `owner totals add up: ${yusufRev} + ${besirRev} = ${totalShop} MKD`)
+ok(revenueOf(mine.appointments) === besirRev, 'every revenue figure Besir can compute is his own revenue')
+ok(revenueOf(mine.appointments) !== totalShop, 'the shop total cannot be computed from Besir’s data')
 
 console.log(`\n${pass} passed, ${fail} failed`)
-process.exit(fail ? 1 : 0)
+if (fail) process.exit(1)

@@ -60,6 +60,7 @@ const sq: AdminDict = {
     noServices: 'Zgjidh të paktën një shërbim me kohëzgjatje.',
     details: 'Kontrollo emrin dhe numrin e telefonit të klientit.',
     notCompleted: 'Paratë në dorë mund të regjistrohen vetëm për një termin të përfunduar.',
+    paidLocked: 'Paratë janë regjistruar tashmë. Zhbëj pagesën fillimisht për të ndryshuar statusin.',
   },
   login: {
     eyebrow: 'Privat · vetëm stafi',
@@ -259,6 +260,7 @@ const sq: AdminDict = {
     customers: 'Klientë të shërbyer',
     avg: 'Mesatarja për termin',
     trend: 'Të ardhurat për ditë',
+    trendHours: 'Të ardhurat për orë',
     byService: 'Sipas shërbimit',
     history: 'Historiku i pagesave',
     historyNone: 'Asnjë pagesë në këtë periudhë.',

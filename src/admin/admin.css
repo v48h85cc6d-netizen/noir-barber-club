@@ -1,5 +1,5 @@
 /*
- * NOIR Command Center — white glass theme. Loaded only by /admin (lazy chunk),
+ * Yusuf Barber dashboards — white glass theme. Loaded only by /admin (lazy chunk),
  * so the public website keeps its own dark tokens untouched.
  * Tokens are set on <html> so portals (sheets, modals, toasts) inherit them.
  */

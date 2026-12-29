@@ -34,7 +34,7 @@ export function Appointments() {
       .filter((a) => {
         if (!needle) return true
         const c = data.clients.find((x) => x.id === a.clientId)
-        return `${clientName(c)} ${c?.phone ?? ''} ${a.ref}`.toLowerCase().includes(needle) || (c?.phone.replace(/\D/g, '') ?? '').includes(needle.replace(/\D/g, '') || '¬')
+        return `${clientName(c)} ${c?.phone ?? ''} ${a.ref}`.toLowerCase().includes(needle) || (/^[\d\s+()-]{3,}$/.test(needle) && (c?.phone.replace(/\D/g, '') ?? '').includes(needle.replace(/\D/g, '')))
       })
       .sort((a, b) => (view === 'list' && when === 'past' ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)))
   }, [data, barber, status, view, when, date, q])

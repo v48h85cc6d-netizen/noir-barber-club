@@ -63,7 +63,7 @@ export function Kpi({ label, value, hint, accent }: { label: string; value: Reac
     <Card className="relative overflow-hidden">
       {accent && <span aria-hidden className="absolute inset-x-6 top-0 h-[2px] rounded-full bg-[linear-gradient(90deg,transparent,#d2b07a,transparent)]" />}
       <div className="label text-paper/50">{label}</div>
-      <div className="mt-3 break-words text-[clamp(1.6rem,2.4vw,2.2rem)] font-semibold leading-none tracking-[-0.03em] tabular-nums [font-stretch:118%]">{value}</div>
+      <div className="mt-3 whitespace-nowrap text-[clamp(1.3rem,1.9vw,1.95rem)] font-semibold leading-none tracking-[-0.03em] tabular-nums [font-stretch:118%]">{value}</div>
       {hint && <div className="mt-3 text-xs text-paper/45">{hint}</div>}
     </Card>
   )
@@ -334,6 +334,7 @@ export function useAct() {
     no_services: c.noServices,
     details: c.details,
     not_completed: c.notCompleted,
+    paid: c.paidLocked,
   }
   return (r: Result, okText?: string) => {
     if (r.ok) toast(okText ?? c.savedDemo)

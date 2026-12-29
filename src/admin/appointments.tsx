@@ -84,8 +84,10 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
   const barber = a ? data.barbers.find((b) => b.id === a.barberId) : undefined
   const isOwner = session.role === 'owner'
   const options = useOptions(a)
-  const next = FLOW.find((s) => options.includes(s))
-  const others = options.filter((s) => s !== next && s !== 'cancelled')
+  // only forward along the usual flow (never suggest going back)
+  const next = a && !a.payment ? FLOW.slice(FLOW.indexOf(a.status as (typeof FLOW)[number]) + 1).find((s) => options.includes(s)) : undefined
+  // with cash recorded the status is locked (undo the payment first)
+  const others = a?.payment ? [] : options.filter((s) => s !== next && s !== 'cancelled')
   const [amount, setAmount] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
   useEffect(() => {
@@ -232,7 +234,7 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
                 <Pencil className="size-4" strokeWidth={1.5} /> {t.appt.edit}
               </Btn>
             )}
-            {options.includes('cancelled') && !confirmCancel && (
+            {options.includes('cancelled') && !a.payment && !confirmCancel && (
               <Btn tone="danger" onClick={() => setConfirmCancel(true)}>
                 <X className="size-4" /> {t.appt.cancel}
               </Btn>
@@ -334,7 +336,7 @@ export function AppointmentForm({ open, onClose, editing, initial }: { open: boo
     [data, barber, date, duration, now, editing?.id],
   )
   const matches = query.trim()
-    ? data.clients.filter((c) => `${c.firstName} ${c.lastName} ${c.phone}`.toLowerCase().includes(query.trim().toLowerCase()) || c.phone.replace(/\D/g, '').includes(query.replace(/\D/g, '') || '¬')).slice(0, 6)
+    ? data.clients.filter((c) => `${c.firstName} ${c.lastName} ${c.phone}`.toLowerCase().includes(query.trim().toLowerCase()) || (/^[\d\s+()-]{3,}$/.test(query.trim()) && c.phone.replace(/\D/g, '').includes(query.replace(/\D/g, '')))).slice(0, 6)
     : []
   const chosen = data.clients.find((c) => c.id === clientId)
   const hasCustomer = editing || (mode === 'existing' ? !!chosen : first.trim() && last.trim() && phone.trim())

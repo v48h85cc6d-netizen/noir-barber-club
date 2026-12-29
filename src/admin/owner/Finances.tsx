@@ -57,8 +57,8 @@ export function FinanceReport({ data, period, date, showBarbers }: { data: DemoD
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Card title={t.finances.trend}>
-          <AreaChart data={trend} format={money} caption={t.finances.trend} />
+        <Card title={period === 'day' ? t.finances.trendHours : t.finances.trend}>
+          <AreaChart data={trend} format={money} caption={period === 'day' ? t.finances.trendHours : t.finances.trend} />
         </Card>
         <Card title={t.finances.byService}>{byService.length ? <BarList items={byService} format={money} caption={t.finances.byService} /> : <Empty>{t.finances.historyNone}</Empty>}</Card>
       </div>

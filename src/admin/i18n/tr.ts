@@ -60,6 +60,7 @@ const tr: AdminDict = {
     noServices: 'Süresi olan en az bir hizmet seç.',
     details: 'Müşterinin adını ve telefon numarasını kontrol et.',
     notCompleted: 'Nakit yalnızca tamamlanmış bir randevu için kaydedilebilir.',
+    paidLocked: 'Nakit zaten kaydedildi. Durumu değiştirmek için önce ödemeyi geri al.',
   },
   login: {
     eyebrow: 'Özel · yalnızca personel',
@@ -259,6 +260,7 @@ const tr: AdminDict = {
     customers: 'Hizmet verilen müşteri',
     avg: 'Randevu başına ortalama',
     trend: 'Günlük gelir',
+    trendHours: 'Saatlik gelir',
     byService: 'Hizmete göre',
     history: 'Ödeme geçmişi',
     historyNone: 'Bu dönemde ödeme yok.',

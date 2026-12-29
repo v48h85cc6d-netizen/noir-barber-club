@@ -60,6 +60,7 @@ const de: AdminDict = {
     noServices: 'Wähle mindestens eine Leistung mit festgelegter Dauer.',
     details: 'Bitte Name und Telefonnummer des Kunden prüfen.',
     notCompleted: 'Bargeld kann nur für einen abgeschlossenen Termin erfasst werden.',
+    paidLocked: 'Bargeld ist bereits erfasst. Mach zuerst die Zahlung rückgängig, um den Status zu ändern.',
   },
   login: {
     eyebrow: 'Privat · nur Team',
@@ -259,6 +260,7 @@ const de: AdminDict = {
     customers: 'Bediente Kunden',
     avg: 'Durchschnitt pro Termin',
     trend: 'Umsatz pro Tag',
+    trendHours: 'Umsatz pro Stunde',
     byService: 'Nach Leistung',
     history: 'Zahlungsverlauf',
     historyNone: 'Keine Zahlungen in diesem Zeitraum.',

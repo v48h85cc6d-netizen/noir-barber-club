@@ -20,7 +20,7 @@ export interface Session {
   barberId: BarberId
 }
 
-export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed'
+export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed' | 'paid'
 export type Result = { ok: true } | { ok: false; reason: 'forbidden' | 'invalid'; detail?: Refusal }
 
 /** Status changes a barber may make on their own appointments (the workflow). */
@@ -194,6 +194,8 @@ export function DemoStoreProvider({ session, children }: { session: Session; chi
       if (!verdict.ok) return verdict
       const a = fresh.appointments.find((x) => x.id === id)!
       if (a.status === status) return ok
+      // cash already recorded: undo the payment first, so no payment record is left on a non-completed appointment
+      if (a.payment && status !== 'completed') return { ok: false, reason: 'invalid', detail: 'paid' }
       // re-opening a cancelled appointment must not collide with a booking made in the freed time
       if (a.status === 'cancelled' && status !== 'cancelled') {
         const v = checkTime(fresh, a.barberId, new Date(a.start), `${String(new Date(a.start).getHours()).padStart(2, '0')}:${String(new Date(a.start).getMinutes()).padStart(2, '0')}`, a.duration, new Date(), { ignoreId: a.id, staff: true })

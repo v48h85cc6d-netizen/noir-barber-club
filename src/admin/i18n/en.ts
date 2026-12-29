@@ -59,6 +59,7 @@ const en = {
     noServices: 'Choose at least one service with a duration.',
     details: 'Check the customer’s name and phone number.',
     notCompleted: 'Cash can only be recorded for a completed appointment.',
+    paidLocked: 'Cash is already recorded. Undo the payment first to change the status.',
   },
   login: {
     eyebrow: 'Private · staff only',
@@ -258,6 +259,7 @@ const en = {
     customers: 'Customers served',
     avg: 'Average per appointment',
     trend: 'Revenue per day',
+    trendHours: 'Revenue per hour',
     byService: 'By service',
     history: 'Payment history',
     historyNone: 'No payments in this period.',

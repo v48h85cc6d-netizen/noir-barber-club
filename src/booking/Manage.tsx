@@ -8,6 +8,7 @@ import { endTime } from '../lib/schedule'
 import { useI18n } from '../i18n'
 import { DemoNote, Drawer, DrawerHeader, ease } from './BookingWidget'
 import { SummaryRow } from './Summary'
+import { MailNotice } from './MailNotice'
 
 /** "My booking": customers find, view and cancel a booking with its reference — no account. */
 export function ManageDrawer() {
@@ -91,6 +92,9 @@ function ManageFlow({ initialRef, initialCode }: { initialRef?: string; initialC
               <SummaryRow label={r.duration} value={`${booking.duration} ${t.common.min}`} step={1} />
               <SummaryRow label={r.pay} value={t.panel.inShop(fmt.price(booking.price))} step={4} />
             </div>
+            {booking.status !== 'cancelled' && booking.status !== 'completed' && booking.status !== 'no_show' && (
+              <MailNotice apptId={booking.id} code={proof && 'code' in proof.proof ? proof.proof.code : mine.find((x) => x.ref === booking.ref)?.code} className="mt-5" />
+            )}
 
             {booking.canCancel && !confirming && (
               <button type="button" onClick={() => setConfirming(true)} className="mt-7 flex h-11 items-center gap-2 rounded-full border border-[#d96c5f]/60 px-5 text-sm text-[#f0b2a9] hover:bg-[#d96c5f]/10">

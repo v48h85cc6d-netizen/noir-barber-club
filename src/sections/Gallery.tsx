@@ -9,6 +9,8 @@ import { Modal } from '../components/Modal'
 import { gallery } from '../data/content'
 import { useCatalog } from '../booking/catalog'
 import { useI18n } from '../i18n'
+import { site } from '../data/site'
+import { InstagramIcon, TikTokIcon } from '../components/SocialIcons'
 
 export function Gallery() {
   const root = useRef<HTMLElement>(null)
@@ -77,6 +79,39 @@ export function Gallery() {
             )
           })}
         </ul>
+
+        {/* follow our work: the official profiles only — no feed, no follower numbers */}
+        <div className="mt-12 flex flex-col gap-5 border-t border-line pt-8 sm:flex-row sm:items-center sm:justify-between md:mt-16" data-testid="follow-our-work">
+          <div>
+            <div className="label text-paper/45">{t.social.title}</div>
+            <p className="mt-2 max-w-md text-sm text-paper/60">{t.social.lead}</p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            {site.socials.map((s) => {
+              const Icon = s.id === 'instagram' ? InstagramIcon : TikTokIcon
+              return (
+                <motion.a
+                  key={s.id}
+                  href={s.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${s.label} ${s.handle} (${t.social.newTab})`}
+                  whileHover={{ y: -2 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 24 }}
+                  className="group flex h-12 items-center gap-3 rounded-full border border-line pl-1.5 pr-5 text-sm transition-colors duration-300 hover:border-paper"
+                >
+                  <span className="grid size-9 place-items-center rounded-full bg-paper text-ink transition-transform duration-500 group-hover:rotate-[-8deg]">
+                    <Icon className="size-[1.1rem]" />
+                  </span>
+                  <span className="font-medium">{s.label}</span>
+                  <span className="hidden text-paper/45 sm:inline">{s.handle}</span>
+                  <ArrowUpRight className="size-3.5 text-paper/40 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-paper" strokeWidth={1.75} />
+                </motion.a>
+              )
+            })}
+          </div>
+        </div>
       </div>
 
       <Lightbox index={active} onChange={setActive} />

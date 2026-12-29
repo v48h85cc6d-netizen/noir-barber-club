@@ -4,6 +4,6 @@
 /admin/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
-/staff-login
+/login
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store

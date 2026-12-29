@@ -145,7 +145,7 @@ interface Ctx {
   clearPayment: (id: string) => Result
   createAppointment: (input: AppointmentInput) => Promise<Result & { id?: string }>
   updateAppointment: (id: string, input: Omit<AppointmentInput, 'source' | 'customer' | 'clientId'>) => Promise<Result>
-  updateClient: (id: string, patch: { firstName: string; lastName: string; phone: string; notes: string }) => Result
+  updateClient: (id: string, patch: { firstName: string; lastName: string; phone: string; email?: string; notes: string }) => Result
   updateService: (id: ServiceRecord['id'], patch: Partial<Pick<ServiceRecord, 'price' | 'duration' | 'active'>>) => Result
   setBarberHours: (id: BarberId, day: number, hours: Hours | null) => Result
   addBreak: (id: BarberId, day: number, start: string, end: string) => Result
@@ -299,7 +299,12 @@ export function DemoStoreProvider({ session, children }: { session: Session; chi
       if (Object.keys(validateDetails(patch)).length) return { ok: false, reason: 'invalid', detail: 'details' }
       mutate('client.update', id, (d) => {
         const c = d.clients.find((x) => x.id === id)
-        if (c) Object.assign(c, { firstName: patch.firstName.trim(), lastName: patch.lastName.trim(), phone: patch.phone.trim(), notes: patch.notes.slice(0, 400) })
+        if (c) {
+          Object.assign(c, { firstName: patch.firstName.trim(), lastName: patch.lastName.trim(), phone: patch.phone.trim(), notes: patch.notes.slice(0, 400) })
+          const email = patch.email?.trim().toLowerCase()
+          if (email) c.email = email
+          else delete c.email
+        }
       })
       return ok
     },

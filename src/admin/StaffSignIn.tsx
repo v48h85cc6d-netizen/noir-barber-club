@@ -7,9 +7,11 @@ import { AuthLayout, DemoAuthNote, FormAlert, PasswordField, TextField } from '.
 import './admin.css'
 
 /**
- * /staff-login — one entrance for Yusuf and Besir. The role comes from the
- * stored account (auth.signInStaff) and the dashboards keep their own role
- * guards (/admin/owner, /admin/barber). Customers have no accounts.
+ * /login — the shared entrance for Yusuf and Besir. The role comes from the
+ * stored account (auth.signInStaff), never from the page, and the dashboards
+ * keep their own role guards (/admin/owner, /admin/barber). "Remember me"
+ * keeps the session across browser restarts; nothing but an account id and a
+ * random session id is stored. Customers have no accounts.
  */
 export default function StaffSignInApp() {
   useEffect(() => {
@@ -43,6 +45,14 @@ function StaffSignIn() {
   const [error, setError] = useState<{ text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [showForgot, setShowForgot] = useState(false)
+  const [remember, setRemember] = useState(false)
+  // shown once after Logout or an expired session (?signedout=1 / ?expired=1)
+  const [notice] = useState(() => {
+    const q = new URLSearchParams(window.location.search)
+    const n = q.has('expired') ? s.expired : q.has('signedout') ? s.signedOut : null
+    if (n) window.history.replaceState(null, '', window.location.pathname)
+    return n
+  })
 
   // already signed in as staff: straight to the right dashboard
   useEffect(() => {
@@ -62,7 +72,7 @@ function StaffSignIn() {
     setBusy(true)
     // let the loading state paint before the (synchronous) demo check
     await new Promise((r) => setTimeout(r, 250))
-    const r = auth.signInStaff(email, password)
+    const r = auth.signInStaff(email, password, { remember })
     if (r.ok) {
       window.location.assign(dashboardFor(r.value.role))
       return
@@ -82,6 +92,11 @@ function StaffSignIn() {
       <p className="mt-2 text-sm text-paper/60">{s.lead}</p>
 
       <form className="mt-6 space-y-4" onSubmit={submit} noValidate aria-busy={busy}>
+        {notice && !error && (
+          <p role="status" className="rounded-xl border border-paper/10 bg-white/70 p-3 text-sm text-paper/75" data-testid="login-notice">
+            {notice}
+          </p>
+        )}
         {error && (
           <FormAlert>
             {error.text}
@@ -115,8 +130,25 @@ function StaffSignIn() {
           showLabel={s.show}
           hideLabel={s.hide}
         />
-        <div className="flex justify-end">
-          <button type="button" onClick={() => setShowForgot((v) => !v)} aria-expanded={showForgot} className="text-sm text-paper/60 underline underline-offset-4 hover:text-paper">
+        <div className="flex items-start justify-between gap-4">
+          <label className="flex cursor-pointer select-none items-start gap-2.5">
+            <input
+              type="checkbox"
+              name="remember"
+              checked={remember}
+              disabled={busy}
+              onChange={(e) => setRemember(e.target.checked)}
+              className="mt-0.5 size-5 shrink-0 cursor-pointer accent-[#0b0b0b]"
+              aria-describedby="remember-hint"
+            />
+            <span>
+              <span className="block text-sm font-medium text-paper">{s.remember}</span>
+              <span id="remember-hint" className="mt-0.5 block text-xs leading-snug text-paper/55">
+                {s.rememberHint}
+              </span>
+            </span>
+          </label>
+          <button type="button" onClick={() => setShowForgot((v) => !v)} aria-expanded={showForgot} className="shrink-0 text-sm text-paper/60 underline underline-offset-4 hover:text-paper">
             {s.forgot}
           </button>
         </div>

@@ -1,10 +1,9 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { I18nProvider } from '../i18n'
-import { auth, useSession, type AuthSession } from '../demo/auth'
+import { auth, LOGIN_PATH, useSession, type AuthSession } from '../demo/auth'
 import { DemoStoreProvider, type Session } from './data/store'
 import { ToastProvider } from './ui'
-import { StaffChooser, StaffLogin } from './Login'
 import './admin.css'
 
 const OwnerApp = lazy(() => import('./owner/OwnerApp'))
@@ -35,6 +34,9 @@ export default function AdminApp() {
   }, [])
 
   const staff = session
+  useEffect(() => {
+    if (session) markSession()
+  }, [session])
 
   return (
     // each person keeps their own language: the key is per user
@@ -48,11 +50,22 @@ export default function AdminApp() {
   )
 }
 
+/** Leaves the dashboard app for the shared login page (outside /admin). */
+const toLogin = (reason?: 'signedout' | 'expired') => window.location.replace(`${LOGIN_PATH}${reason ? `?${reason}=1` : ''}`)
+
+let signingOut = false
+/** this page had a valid session: if it disappears without Logout, it expired (or ended in another tab) */
+let hadSession = false
+const markSession = () => {
+  hadSession = true
+}
+
 function StaffRoutes({ session }: { session: AuthSession | null }) {
-  const nav = useNavigate()
+  // Logout always works, with or without "Remember me": the session is cleared first, then the login page opens.
   const signOut = () => {
+    signingOut = true
     auth.signOut()
-    nav('/', { replace: true })
+    toLogin('signedout')
   }
 
   const home = session ? (session.role === 'owner' ? '/owner' : '/barber') : null
@@ -60,14 +73,11 @@ function StaffRoutes({ session }: { session: AuthSession | null }) {
 
   return (
     <Routes>
-      <Route path="/" element={home ? <Navigate to={home} replace /> : <StaffChooser />} />
-      <Route path="/login" element={<Navigate to="/" replace />} />
-      <Route path="/login/owner" element={home ? <Navigate to={home} replace /> : <StaffLogin area="owner" />} />
-      <Route path="/login/barber" element={home ? <Navigate to={home} replace /> : <StaffLogin area="barber" />} />
+      <Route path="/" element={home ? <Navigate to={home} replace /> : <ToLogin />} />
       <Route
         path="/owner/*"
         element={
-          <Guard session={session} role="owner" login="/login/owner">
+          <Guard session={session} role="owner">
             {(s) => (
               <DemoStoreProvider key={s.accountId} session={asStore(s)}>
                 <Lazy>
@@ -81,7 +91,7 @@ function StaffRoutes({ session }: { session: AuthSession | null }) {
       <Route
         path="/barber/*"
         element={
-          <Guard session={session} role="barber" login="/login/barber">
+          <Guard session={session} role="barber">
             {(s) => (
               <DemoStoreProvider key={s.accountId} session={asStore(s)}>
                 <Lazy>
@@ -92,15 +102,26 @@ function StaffRoutes({ session }: { session: AuthSession | null }) {
           </Guard>
         }
       />
-      <Route path="*" element={<Navigate to={home ?? '/'} replace />} />
+      <Route path="*" element={home ? <Navigate to={home} replace /> : <ToLogin />} />
     </Routes>
   )
 }
 
-/** Renders children only for the given role; otherwise sends the person to their own home or to the login. */
-function Guard({ session, role, login, children }: { session: AuthSession | null; role: 'owner' | 'barber'; login: string; children: (s: AuthSession) => ReactNode }) {
-  const loc = useLocation()
-  if (!session) return <Navigate to={login} replace state={{ from: loc.pathname }} />
+/** No session: nothing private is rendered, the shared login opens. */
+function ToLogin() {
+  useEffect(() => {
+    if (!signingOut) toLogin(hadSession ? 'expired' : undefined)
+  }, [])
+  return <div className="min-h-svh" />
+}
+
+/**
+ * Renders children only for a valid session of the given role (checked on every
+ * render from the stored account — a remembered session gets no shortcut);
+ * otherwise sends the person to their own dashboard or to the login.
+ */
+function Guard({ session, role, children }: { session: AuthSession | null; role: 'owner' | 'barber'; children: (s: AuthSession) => ReactNode }) {
+  if (!session) return <ToLogin />
   if (session.role !== role) return <Navigate to={session.role === 'owner' ? '/owner' : '/barber'} replace />
   return <>{children(session)}</>
 }

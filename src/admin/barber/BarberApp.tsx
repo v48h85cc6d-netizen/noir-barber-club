@@ -58,8 +58,15 @@ export default function BarberApp({ onSignOut }: { onSignOut: () => void }) {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <LanguageDropdown />
-            <button type="button" onClick={onSignOut} aria-label={t.common.signOut} className="grid size-10 place-items-center rounded-full border border-paper/10 bg-white/70 text-paper/70 hover:text-paper">
-              <LogOut className="size-4" strokeWidth={1.5} />
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label={t.common.signOut}
+              data-testid="logout"
+              className="flex h-10 items-center gap-2 rounded-full border border-paper/10 bg-white/70 px-3 text-sm font-medium text-paper/80 hover:text-paper sm:px-4"
+            >
+              <LogOut className="size-4" strokeWidth={1.6} />
+              <span className="hidden min-[380px]:inline">{t.common.signOut}</span>
             </button>
           </div>
         </div>

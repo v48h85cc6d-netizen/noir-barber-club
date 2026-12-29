@@ -4,10 +4,12 @@ import './index.css'
 import App from './App.tsx'
 import { I18nProvider } from './i18n'
 
-// /admin (the staff dashboards) and /staff-login load on demand.
+// /admin (the staff dashboards) and /login (the shared staff login) load on demand.
 // /account (old customer accounts) no longer exists: customers book without an account.
+// The old /staff-login address now opens /login.
+if (/^\/staff-login\/?$/.test(window.location.pathname)) window.history.replaceState(null, '', `/login${window.location.search}`)
 const isAdmin = /^\/admin(\/|$)/.test(window.location.pathname)
-const isStaffLogin = /^\/staff-login\/?$/.test(window.location.pathname)
+const isStaffLogin = /^\/login\/?$/.test(window.location.pathname)
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 const StaffSignInApp = lazy(() => import('./admin/StaffSignIn'))
 

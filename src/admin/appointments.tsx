@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Banknote, ChevronRight, Pencil, Phone, Search, Undo2, X } from 'lucide-react'
+import { Banknote, ChevronRight, Mail, Pencil, Phone, RotateCw, Search, Undo2, X } from 'lucide-react'
 import { barberOptions, useStore, type AppointmentInput } from './data/store'
 import type { Appointment, AppointmentStatus, BarberId, BookingSource } from './data/types'
 import { endOf, hhmm, sameDay, toMin, workMinutes } from './data/select'
 import { clientName, fromKey, slotsForBarber, toKey, workWindows } from '../demo/bookings'
 import { useAdminT } from './i18n'
-import { BarberAvatar, Btn, Empty, Field, Segmented, Select, Sheet, StatusPill, Tag, inputCls, useAct, useNow } from './ui'
+import { BarberAvatar, Btn, Empty, Field, Segmented, Select, Sheet, StatusPill, Tag, inputCls, useAct, useNow, useToast } from './ui'
+import { sendConfirmation } from '../booking/mail'
 
 const ALL: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair', 'completed', 'no_show', 'cancelled']
 /** The usual order of work at the chair; the first allowed one is offered as the big button. */
@@ -139,6 +140,16 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
                 </dd>
               </div>
             )}
+            {client?.email && (
+              <div className="col-span-2">
+                <dt className="label text-paper/45">{t.form.email}</dt>
+                <dd className="mt-1 [overflow-wrap:anywhere]">
+                  <a href={`mailto:${client.email}`} className="inline-flex items-center gap-1.5 underline-offset-4 hover:underline">
+                    <Mail className="size-3.5" strokeWidth={1.5} /> {client.email}
+                  </a>
+                </dd>
+              </div>
+            )}
           </dl>
 
           <div className="rounded-2xl border border-paper/[0.07] bg-white/60 p-4">
@@ -226,6 +237,8 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
           )}
           {!a.payment && a.status !== 'completed' && a.status !== 'cancelled' && a.status !== 'no_show' && <p className="text-xs text-paper/50">{t.pay.onlyCompleted}</p>}
 
+          {a.status !== 'cancelled' && <MailPanel appt={a} hasEmail={!!client?.email} />}
+
           {a.cancelled && <p className="text-sm text-paper/60">{t.appt.cancelledBy(who(a.cancelled.by, a.cancelled.name), when(a.cancelled.at))}</p>}
 
           <div className="flex flex-wrap gap-2">
@@ -292,6 +305,7 @@ export function AppointmentForm({ open, onClose, editing, initial }: { open: boo
   const [first, setFirst] = useState('')
   const [last, setLast] = useState('')
   const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
   const [serviceIds, setServiceIds] = useState<string[]>([])
   const [barberId, setBarberId] = useState<BarberId>('yusuf')
   const [date, setDate] = useState(toKey(new Date()))
@@ -348,7 +362,7 @@ export function AppointmentForm({ open, onClose, editing, initial }: { open: boo
     const base = { barberId, serviceIds, date, time, note }
     const r = editing
       ? await updateAppointment(editing.id, base)
-      : await createAppointment({ ...base, source, ...(mode === 'existing' ? { clientId: clientId! } : { customer: { firstName: first, lastName: last, phone } }) } as AppointmentInput)
+      : await createAppointment({ ...base, source, ...(mode === 'existing' ? { clientId: clientId! } : { customer: { firstName: first, lastName: last, phone, ...(email.trim() ? { email } : {}) } }) } as AppointmentInput)
     setBusy(false)
     if (act(r, editing ? t.appt.updated : t.appt.created)) onClose()
   }
@@ -408,11 +422,12 @@ export function AppointmentForm({ open, onClose, editing, initial }: { open: boo
                   <Field label={t.form.lastName}>
                     <input value={last} onChange={(e) => setLast(e.target.value)} maxLength={40} className={inputCls} />
                   </Field>
-                  <div className="sm:col-span-2">
-                    <Field label={t.form.phone}>
-                      <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={22} placeholder="+389 70 123 456" className={inputCls} />
-                    </Field>
-                  </div>
+                  <Field label={t.form.phone}>
+                    <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={22} placeholder="+389 70 123 456" className={inputCls} />
+                  </Field>
+                  <Field label={t.form.emailOpt}>
+                    <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder="name@example.com" className={inputCls} />
+                  </Field>
                 </div>
               )}
             </>
@@ -671,6 +686,52 @@ export function DayPicker({ date, onChange, period = 'day' }: { date: Date; onCh
         ›
       </Btn>
       <span className="ml-1 font-medium">{label}</span>
+    </div>
+  )
+}
+
+/** Confirmation-email status of an appointment, with send / resend. Shows only what the server reported. */
+function MailPanel({ appt, hasEmail }: { appt: Appointment; hasEmail: boolean }) {
+  const { t, locale } = useAdminT()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const m = appt.mail
+  const status = busy ? 'sending' : m?.status
+  const line = !hasEmail
+    ? t.mail.none
+    : status === 'sending'
+      ? t.mail.sending
+      : status === 'sent'
+        ? t.mail.sent(m!.to, m!.sent)
+        : status === 'failed'
+          ? t.mail.failed
+          : status === 'not_configured'
+            ? t.mail.notConfigured
+            : t.mail.notYet
+  const send = async () => {
+    setBusy(true)
+    setNote(null)
+    const r = await sendConfirmation(appt.id, undefined, { resend: (m?.sent ?? 0) > 0, lang: locale })
+    setBusy(false)
+    if (r.kind === 'sent') toast(t.mail.done)
+    else if (r.kind === 'cooldown') setNote(t.mail.cooldown(r.retryAfter))
+    else if (r.kind === 'rate_limited') setNote(t.mail.rateLimited)
+    else if (r.kind !== 'already_sent') toast(t.mail.notDone, 'error')
+  }
+  const ok = status === 'sent'
+  return (
+    <div className="rounded-2xl border border-paper/[0.07] bg-white/60 p-4" data-testid="mail-panel" data-state={status ?? 'none'}>
+      <div className="label mb-2 flex items-center gap-1.5 text-paper/45">
+        <Mail className="size-3.5" strokeWidth={1.5} /> {t.mail.title}
+      </div>
+      <p className={`text-sm [overflow-wrap:anywhere] ${ok ? 'text-[#2f7d57]' : status === 'failed' ? 'text-[#b4473a]' : 'text-paper/70'}`}>{line}</p>
+      {note && <p className="mt-1 text-xs text-paper/55">{note}</p>}
+      {hasEmail && status !== 'sending' && (
+        <button type="button" onClick={send} className="mt-3 inline-flex h-10 items-center gap-2 rounded-full border border-paper/15 bg-white px-4 text-sm font-medium hover:border-paper/40" data-testid="mail-send">
+          <RotateCw className="size-3.5" strokeWidth={1.6} /> {(m?.sent ?? 0) > 0 ? t.mail.resend : t.mail.send}
+        </button>
+      )}
     </div>
   )
 }

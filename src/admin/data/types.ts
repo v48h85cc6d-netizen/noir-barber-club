@@ -114,6 +114,10 @@ export interface Appointment {
   createdAt: string
   updatedAt: string
   cancelled?: { by: 'customer' | Role; name: string; at: string }
+  /** language the customer booked in (confirmation email language) */
+  lang?: string
+  /** confirmation email: delivery status as reported by the server function */
+  mail?: MailStatus
 }
 
 export interface Client {
@@ -122,6 +126,8 @@ export interface Client {
   lastName: string
   /** as typed; matching uses the digits only */
   phone: string
+  /** for booking confirmations (optional for bookings made by the shop) */
+  email?: string
   since: string
   notes: string
 }
@@ -166,4 +172,20 @@ export interface DemoData {
   services: ServiceRecord[]
   audit: AuditEntry[]
   settings: Settings
+}
+
+/**
+ * Confirmation-email state of an appointment.
+ * sent = accepted by the email provider · failed = provider refused / network error ·
+ * not_configured = no email service on this deployment (nothing was sent).
+ */
+export type MailState = 'sending' | 'sent' | 'failed' | 'not_configured'
+export interface MailStatus {
+  to: string
+  status: MailState
+  at: string
+  /** number of confirmation emails accepted by the provider for this booking */
+  sent: number
+  /** provider message id of the last accepted email */
+  id?: string
 }

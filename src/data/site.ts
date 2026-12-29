@@ -1,7 +1,7 @@
 /**
  * All business details live here. The address, phone, email, rating and
  * socials are PLACEHOLDERS carried over from the template — replace them with
- * Yusuf Barber's real details before going live.
+ * Yusuf Barber's real details before going live. The social profiles are real.
  */
 export const site = {
   name: 'Yusuf Barber',
@@ -26,10 +26,10 @@ export const site = {
     /** Nearest public transport stop, used on the map card (placeholder) */
     transitStop: 'Prinsengracht',
   },
+  /** Official profiles (exact URLs from Yusuf Barber). */
   socials: [
-    { label: 'Instagram', href: 'https://instagram.com/' },
-    { label: 'TikTok', href: 'https://tiktok.com/' },
-    { label: 'Google', href: 'https://maps.google.com/?q=Kerkstraat+118+Amsterdam' },
+    { id: 'instagram', label: 'Instagram', handle: '@_yusuff.hair_stylist', href: 'https://www.instagram.com/_yusuff.hair_stylist?bqrl=MXAwbTNrenhtbXZwbA==' },
+    { id: 'tiktok', label: 'TikTok', handle: '@yusufhairstyle.b', href: 'https://www.tiktok.com/@yusufhairstyle.b?_r=1&_t=ZS-9CdLBvvUBw9' },
   ],
 } as const
 

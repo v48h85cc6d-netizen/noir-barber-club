@@ -48,7 +48,7 @@ const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + ((
 const now = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 7, 0)
 const day = B.toKey(monday)
 const sunday = B.toKey(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6))
-const guest = { firstName: 'Ilir', lastName: 'Hoxha', phone: '+389 70 555 111' }
+const guest = { firstName: 'Ilir', lastName: 'Hoxha', phone: '+389 70 555 111', email: 'ilir@example.com' }
 
 resetDb({ empty: true })
 
@@ -61,6 +61,43 @@ ok(bs.ok && bs.value.barberId === 'besir', 'Besir signs in with the barber login
 auth.signOut()
 ok(!auth.signIn('barber@gmail.com', 'Barber@gmail.com', 'owner').ok, 'barber credentials do not open the owner login')
 ok(!auth.signIn('owner@gmail.com', 'wrong', 'owner').ok, 'wrong password is refused')
+
+/* ——— Remember me / sessions ——— */
+const ls = window.localStorage
+const ss = window.sessionStorage
+auth.signInStaff('owner@gmail.com', 'Owner112233', { remember: false })
+ok(ss.getItem('yb.demo.session') && !ls.getItem('yb.demo.session'), 'without Remember me the session is browser-session only (sessionStorage)')
+const plain = auth.getSession()!
+ok(!plain.remember && Date.parse(plain.expiresAt) - Date.now() <= 12 * 3600_000 + 1000, 'a normal session expires after 12 hours without use')
+auth.signInStaff('owner@gmail.com', 'Owner112233', { remember: true })
+ok(ls.getItem('yb.demo.session') && !ss.getItem('yb.demo.session'), 'with Remember me the session survives a browser restart (localStorage), the other copy is removed')
+const rem = auth.getSession()!
+ok(rem.remember && rem.role === 'owner' && Math.round((Date.parse(rem.expiresAt) - Date.now()) / 86_400_000) === 30, 'remembered session: owner, 30 days')
+const stored = `${ls.getItem('yb.demo.session')}${ss.getItem('yb.demo.session')}`
+ok(!stored.includes('Owner112233') && !stored.includes(readDb().accounts.find((a) => a.id === 'u-yusuf')!.passwordHash), 'the session record holds no password and no password digest')
+ok(!/"role"/.test(ls.getItem('yb.demo.session')!), 'the role is not stored in the session: it is re-read from the account')
+// "browser restart": a fresh sessionStorage, localStorage kept
+;(ss as unknown as { clear(): void }).clear()
+ok(auth.getSession()?.accountId === 'u-yusuf', 'after a browser restart Yusuf is still signed in')
+// expiry is respected
+const raw = JSON.parse(ls.getItem('yb.demo.session')!)
+ls.setItem('yb.demo.session', JSON.stringify({ ...raw, expiresAt: new Date(Date.now() - 1000).toISOString() }))
+ok(auth.getSession() === null, 'an expired remembered session is not accepted')
+auth.signInStaff('barber@gmail.com', 'Barber@gmail.com', { remember: true })
+ok(auth.getSession()?.role === 'barber' && auth.getSession()?.barberId === 'besir', 'Besir’s remembered session restores the barber dashboard')
+updateDb((d) => {
+  d.accounts.find((a) => a.id === 'u-besir')!.active = false
+})
+ok(auth.getSession() === null, 'a deactivated account loses its remembered session at once')
+updateDb((d) => {
+  d.accounts.find((a) => a.id === 'u-besir')!.active = true
+})
+auth.signOut()
+ok(auth.getSession() === null && !ls.getItem('yb.demo.session') && !ss.getItem('yb.demo.session'), 'Logout ends a remembered session and clears both storages')
+// a browser-session copy in another tab is dropped after sign-out elsewhere
+ss.setItem('yb.demo.session', JSON.stringify({ ...raw, accountId: 'u-yusuf', signedInAt: new Date(Date.now() - 5000).toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString(), remember: false }))
+ok(auth.getSession() === null, 'a session started before a Logout is no longer valid (other tabs)')
+ss.removeItem('yb.demo.session')
 
 /* ——— catalogue ——— */
 const d0 = readDb()
@@ -90,7 +127,7 @@ ok(r1.ok, 'guest books fade + beard with Yusuf at 10:00 (no account)')
 if (!r1.ok) throw new Error('booking failed')
 ok(/^YB-[A-Z2-9]{8}$/.test(r1.appointment.ref), `unique reference ${r1.appointment.ref}`)
 ok(r1.appointment.price === 600 && r1.appointment.duration === 45, 'stored total 600 MKD, 45 min')
-ok(readDb().clients.some((c) => c.firstName === 'Ilir' && c.phone === guest.phone), 'the customer is recorded with name and phone')
+ok(readDb().clients.some((c) => c.firstName === 'Ilir' && c.phone === guest.phone && c.email === 'ilir@example.com'), 'the customer is recorded with name, phone and email')
 
 const slots = B.getSlots(readDb(), 'yusuf', monday, 30, now)
 ok(!slots.find((s) => s.time === '10:00')?.available && !slots.find((s) => s.time === '10:30')?.available, 'the 10:00–10:45 interval is no longer offered')
@@ -113,6 +150,11 @@ const sun = await B.createBooking({ ...guest, serviceIds: ['beard-trim'], barber
 ok(!sun.ok, 'booking on Sunday is refused')
 const late = await B.createBooking({ ...guest, serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '07:15' }, now)
 ok(!late.ok, 'booking outside working hours is refused')
+const noMail = await B.createBooking({ ...guest, email: '', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
+ok(!noMail.ok && noMail.error === 'invalid_details', 'an online booking needs an email address')
+const badMail = await B.createBooking({ ...guest, email: 'ilir@example', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
+ok(!badMail.ok && badMail.error === 'invalid_details', 'an invalid email address is refused')
+ok(B.validateDetails({ ...guest, email: 'ILIR@Example.com ' }, { requireEmail: true }).email === undefined, 'email validation accepts case and spaces')
 const bad = await B.createBooking({ firstName: '', lastName: 'X', phone: '12', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
 ok(!bad.ok && bad.error === 'invalid_details', 'missing name / invalid phone is refused')
 

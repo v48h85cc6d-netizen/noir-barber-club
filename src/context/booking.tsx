@@ -17,6 +17,7 @@ export interface BookingState {
   firstName: string
   lastName: string
   phone: string
+  email: string
   serviceIds: string[]
   barberId: string | null
   date: string | null // yyyy-mm-dd
@@ -27,7 +28,7 @@ export interface BookingState {
 
 type Action =
   | { type: 'step'; step: StepIndex }
-  | { type: 'details'; patch: Partial<Pick<BookingState, 'firstName' | 'lastName' | 'phone'>> }
+  | { type: 'details'; patch: Partial<Pick<BookingState, 'firstName' | 'lastName' | 'phone' | 'email'>> }
   | { type: 'toggleService'; id: string }
   | { type: 'addService'; id: string }
   | { type: 'barber'; id: string }
@@ -42,6 +43,7 @@ const initial: BookingState = {
   firstName: '',
   lastName: '',
   phone: '',
+  email: '',
   serviceIds: [],
   barberId: null,
   date: null,
@@ -74,11 +76,11 @@ function reducer(s: BookingState, a: Action): BookingState {
     case 'booked':
       return { ...s, booked: a.booked }
     case 'reset':
-      return a.keepDetails ? { ...initial, firstName: s.firstName, lastName: s.lastName, phone: s.phone } : initial
+      return a.keepDetails ? { ...initial, firstName: s.firstName, lastName: s.lastName, phone: s.phone, email: s.email } : initial
   }
 }
 
-export const detailsComplete = (s: Pick<BookingState, 'firstName' | 'lastName' | 'phone'>) => Object.keys(validateDetails(s)).length === 0
+export const detailsComplete = (s: Pick<BookingState, 'firstName' | 'lastName' | 'phone' | 'email'>) => Object.keys(validateDetails(s, { requireEmail: true })).length === 0
 
 /** First step that still needs input. */
 export function firstIncomplete(s: BookingState): StepIndex {
@@ -121,7 +123,7 @@ export function BookingProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(
     (apply: (s: BookingState) => BookingState, actions: Action[]) => {
-      const base = state.booked ? { ...initial, firstName: state.firstName, lastName: state.lastName, phone: state.phone } : state
+      const base = state.booked ? { ...initial, firstName: state.firstName, lastName: state.lastName, phone: state.phone, email: state.email } : state
       if (state.booked) dispatch({ type: 'reset', keepDetails: true })
       for (const a of actions) dispatch(a)
       dispatch({ type: 'step', step: firstIncomplete(apply(base)) })

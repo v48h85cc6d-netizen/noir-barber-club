@@ -65,12 +65,14 @@ function BookingDeepLink({ ready }: { ready: boolean }) {
     const params = new URLSearchParams(window.location.search)
     const book = params.get('book')
     const manage = params.get('manage')
+    const code = params.get('code')
     if (!book && manage === null) return
     params.delete('book')
     params.delete('manage')
+    params.delete('code')
     const qs = params.toString()
     window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
-    if (manage !== null) openManage(manage || undefined)
+    if (manage !== null) openManage(manage || undefined, code?.trim().toUpperCase() || undefined)
     else open()
   }, [ready, open, openManage])
   return null

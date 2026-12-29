@@ -14,6 +14,8 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 | --- | --- | --- |
 | `src/demo/bookings.ts` | availability, create / find / cancel booking in `localStorage` | RPC calls: `available_slots`, `create_booking`, `find_booking`, `cancel_booking` |
 | `src/demo/auth.ts` | demo staff login with password digest | Supabase Auth (email + password, or magic link) |
+| Remember me (`SESSION_POLICY`) | 30 days in `localStorage` / 12 h in `sessionStorage` | `createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, storage: remember ? localStorage : sessionStorage } })`; logout `supabase.auth.signOut()` |
+| `netlify/functions/booking-confirmation.mts` | sends what the browser posts (validated) | read the appointment by id with the service role on the server, then send; store `mail` status in an `appointment_emails` table |
 | `src/admin/data/store.tsx` | dashboard actions, permission checks, `scopeForBarber` | Table queries + RPCs. The same rules are enforced by RLS |
 | `src/demo/db.ts` | `localStorage` + `navigator.locks` | removed (realtime subscription for live updates) |
 

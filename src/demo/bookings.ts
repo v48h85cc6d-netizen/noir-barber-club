@@ -187,21 +187,30 @@ export function samePhone(a: string, b: string) {
 }
 
 export const NAME_MAX = 40
-export type DetailsField = 'firstName' | 'lastName' | 'phone'
+export type DetailsField = 'firstName' | 'lastName' | 'phone' | 'email'
 export interface CustomerDetails {
   firstName: string
   lastName: string
   phone: string
+  /** required for online bookings (confirmation email), optional for the shop's own bookings */
+  email?: string
 }
-export function validateDetails(c: CustomerDetails): Partial<Record<DetailsField, 'required' | 'invalid'>> {
+export const EMAIL_MAX = 120
+export const isCustomerEmail = (e: string) => e.trim().length <= EMAIL_MAX && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:.]{2,}$/.test(e.trim())
+export function validateDetails(c: CustomerDetails, opts: { requireEmail?: boolean } = {}): Partial<Record<DetailsField, 'required' | 'invalid'>> {
   const out: Partial<Record<DetailsField, 'required' | 'invalid'>> = {}
-  const name = (v: string) => /^[\p{L}][\p{L}\p{M}' .-]*$/u.test(v.trim()) && v.trim().length <= NAME_MAX
+  // letters only, and nothing that looks like a web address (the same rule as the email function)
+  const name = (v: string) => /^[\p{L}][\p{L}\p{M}' .-]*$/u.test(v.trim()) && v.trim().length <= NAME_MAX && !/\p{L}\.\p{L}{2,}/u.test(v) && v.trim().split(/\s+/).length <= 4
   if (!c.firstName.trim()) out.firstName = 'required'
   else if (!name(c.firstName)) out.firstName = 'invalid'
   if (!c.lastName.trim()) out.lastName = 'required'
   else if (!name(c.lastName)) out.lastName = 'invalid'
   if (!c.phone.trim()) out.phone = 'required'
   else if (!isPhone(c.phone)) out.phone = 'invalid'
+  const email = c.email?.trim() ?? ''
+  if (!email) {
+    if (opts.requireEmail) out.email = 'required'
+  } else if (!isCustomerEmail(email)) out.email = 'invalid'
   return out
 }
 
@@ -209,8 +218,12 @@ export function validateDetails(c: CustomerDetails): Partial<Record<DetailsField
 export function findOrCreateClient(d: DemoData, c: CustomerDetails, stamp: string): Client {
   const norm = (v: string) => v.trim().toLocaleLowerCase()
   const found = d.clients.find((x) => samePhone(x.phone, c.phone) && norm(x.firstName) === norm(c.firstName) && norm(x.lastName) === norm(c.lastName))
-  if (found) return found
-  const client: Client = { id: shortId('cl-', 8).toLowerCase(), firstName: c.firstName.trim(), lastName: c.lastName.trim(), phone: c.phone.trim(), since: stamp, notes: '' }
+  const email = c.email?.trim().toLowerCase()
+  if (found) {
+    if (email) found.email = email // the latest address the customer gave
+    return found
+  }
+  const client: Client = { id: shortId('cl-', 8).toLowerCase(), firstName: c.firstName.trim(), lastName: c.lastName.trim(), phone: c.phone.trim(), ...(email ? { email } : {}), since: stamp, notes: '' }
   d.clients.push(client)
   return client
 }
@@ -225,6 +238,8 @@ export interface BookingRequest extends CustomerDetails {
   date: string // yyyy-mm-dd
   time: string // HH:MM
   note?: string
+  /** language the customer is using (confirmation email language) */
+  lang?: string
 }
 
 export type BookingError = 'invalid_details' | 'no_services' | 'service_unavailable' | 'invalid' | 'outside_window' | 'too_soon' | 'slot_taken'
@@ -251,7 +266,7 @@ export function createBooking(req: BookingRequest, now = new Date()): Promise<Bo
 }
 
 function createBookingNow(req: BookingRequest, now: Date): BookingResult {
-  if (Object.keys(validateDetails(req)).length) return { ok: false, error: 'invalid_details' }
+  if (Object.keys(validateDetails(req, { requireEmail: true })).length) return { ok: false, error: 'invalid_details' }
   if (!req.serviceIds.length) return { ok: false, error: 'no_services' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(req.date) || !/^\d{2}:\d{2}$/.test(req.time)) return { ok: false, error: 'invalid' }
 
@@ -282,6 +297,7 @@ function createBookingNow(req: BookingRequest, now: Date): BookingResult {
       source: 'online',
       ...(req.note?.trim() ? { note: req.note.trim().slice(0, 300) } : {}),
       manageHash: manageHash(ref, code),
+      ...(req.lang ? { lang: req.lang } : {}),
       createdAt: stamp,
       updatedAt: stamp,
     }
@@ -299,6 +315,8 @@ export type Proof = { phone: string } | { code: string }
 
 /** What a customer may see of their booking — nothing about other people. */
 export interface CustomerView {
+  /** internal id (used to show / resend the confirmation email) */
+  id: string
   ref: string
   status: AppointmentStatus
   start: string
@@ -330,6 +348,7 @@ export function customerCanCancel(a: Appointment, d: DemoData, now = new Date())
 function view(d: DemoData, a: Appointment, now: Date): CustomerView {
   const c = d.clients.find((x) => x.id === a.clientId)
   return {
+    id: a.id,
     ref: a.ref,
     status: a.status,
     start: a.start,

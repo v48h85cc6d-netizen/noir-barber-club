@@ -99,10 +99,15 @@ function UserFoot({ onSignOut }: { onSignOut: () => void }) {
           <div className="truncate text-sm font-medium">{session.name}</div>
           <div className="label text-[#8a6a33]">{t.common.owner}</div>
         </div>
-        <button type="button" onClick={onSignOut} aria-label={t.common.signOut} title={t.common.signOut} className="grid size-9 place-items-center rounded-full text-paper/50 hover:bg-white/80 hover:text-paper">
-          <LogOut className="size-4" strokeWidth={1.5} />
-        </button>
       </div>
+      <button
+        type="button"
+        onClick={onSignOut}
+        data-testid="logout"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-paper/15 bg-white/70 text-sm font-medium text-paper hover:border-paper/40 hover:bg-white"
+      >
+        <LogOut className="size-4" strokeWidth={1.6} /> {t.common.signOut}
+      </button>
       <a href="/" className="label flex items-center gap-1.5 px-1 text-paper/40 hover:text-paper">
         {t.common.viewSite} <ExternalLink className="size-3" />
       </a>

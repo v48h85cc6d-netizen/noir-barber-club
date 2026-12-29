@@ -5,6 +5,9 @@ import { AlertCircle, ArrowRight, CalendarSearch, Info, Loader2, RotateCcw, X } 
 import { STEPS, detailsComplete, firstIncomplete, useBooking, type StepIndex } from '../context/booking'
 import { site } from '../data/site'
 import { createBooking, rememberBooking } from '../demo/bookings'
+import { sendConfirmation } from './mail'
+import { MailNotice } from './MailNotice'
+import { SlideToConfirm, type SlideResult } from './SlideToConfirm'
 import { StepBarber, StepDateTime, StepDetails, StepServices } from './steps'
 import { SummaryRow, useSelection } from './Summary'
 import { useI18n } from '../i18n'
@@ -99,14 +102,17 @@ export function BookingDrawer() {
 
 function BookingFlow() {
   const { state, dispatch, close, openManage } = useBooking()
-  const { t, fmt } = useI18n()
+  const { t, fmt, locale } = useI18n()
   const sel = useSelection()
   const [dir, setDir] = useState(1)
   const [showErrors, setShowErrors] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const body = useRef<HTMLDivElement>(null)
-  const done = !!state.booked
+  const [celebrating, setCelebrating] = useState(false)
+  const booked = !!state.booked
+  // the confirmation screen opens once the slider has shown its success
+  const done = booked && !celebrating
 
   const latest = useRef(state)
   useEffect(() => {
@@ -136,13 +142,15 @@ function BookingFlow() {
     }, 380)
   }
 
-  const confirm = async () => {
-    if (busy) return
+  const confirm = async (): Promise<SlideResult> => {
+    if (busy || state.booked) return { ok: false }
     setBusy(true)
     const r = await createBooking({
       firstName: state.firstName,
       lastName: state.lastName,
       phone: state.phone,
+      email: state.email,
+      lang: locale,
       serviceIds: state.serviceIds,
       barberId: state.barberId!,
       date: state.date!,
@@ -154,7 +162,12 @@ function BookingFlow() {
       setError(null)
       rememberBooking({ ref: r.appointment.ref, code: r.manageCode, start: r.appointment.start })
       dispatch({ type: 'booked', booked: { id: r.appointment.id, ref: r.appointment.ref, code: r.manageCode } })
-      return
+      // the booking is saved: only now send the confirmation email (the outcome shows on the confirmation)
+      void sendConfirmation(r.appointment.id, r.manageCode)
+      // let the slider finish its success animation before the confirmation screen
+      setCelebrating(true)
+      window.setTimeout(() => setCelebrating(false), 1600)
+      return { ok: true, ref: r.appointment.ref }
     }
     if (r.error === 'slot_taken' || r.error === 'too_soon') {
       // the time was taken meanwhile: back to the times, with the reason
@@ -167,10 +180,11 @@ function BookingFlow() {
       dispatch({ type: 'step', step: 1 })
       setError(t.panel.errService)
     } else setError(r.error === 'outside_window' ? t.panel.errWindow : t.panel.errGeneric)
+    return { ok: false }
   }
 
   const next = () => {
-    if (state.step === 4) return void confirm()
+    if (state.step === 4) return
     if (state.step === 0 && !canNext) return setShowErrors(true)
     if (canNext) goTo((state.step + 1) as StepIndex)
   }
@@ -224,8 +238,20 @@ function BookingFlow() {
       </div>
 
       <div className="flex items-center gap-3 border-t border-line px-5 py-3.5 md:px-8">
-        <span className="label min-w-0 flex-1 truncate text-paper/45">{done ? t.panel.footerDone : summary || t.panel.nothingYet}</span>
-        {!done && (
+        {(done || state.step < 4) && <span className="label min-w-0 flex-1 truncate text-paper/45">{done ? t.panel.footerDone : summary || t.panel.nothingYet}</span>}
+        {!done && state.step === 4 && (
+          <>
+            {!booked && (
+              <button type="button" onClick={() => goTo(3)} disabled={busy} className="shrink-0 px-2 text-sm text-paper/60 hover:text-paper disabled:opacity-40">
+                {t.panel.back}
+              </button>
+            )}
+            <div className="min-w-0 flex-1">
+              <SlideToConfirm label={t.panel.slide} busyLabel={t.panel.slideBusy} doneLabel={t.panel.slideDone} keyHint={t.panel.slideKeys} onConfirm={confirm} disabled={!canNext} />
+            </div>
+          </>
+        )}
+        {!done && state.step < 4 && (
           <>
             {state.step > 0 && (
               <button type="button" onClick={() => goTo((state.step - 1) as StepIndex)} className="px-2 text-sm text-paper/60 hover:text-paper">
@@ -238,7 +264,7 @@ function BookingFlow() {
               disabled={(!canNext && state.step > 0) || busy}
               className="group/btn flex h-11 shrink-0 items-center gap-2 rounded-full bg-paper pl-5 pr-1.5 text-sm font-medium text-ink transition-opacity disabled:opacity-30"
             >
-              {state.step === 4 ? t.panel.confirm : t.panel.continue}
+              {t.panel.continue}
               <span className="grid size-8 place-items-center rounded-full bg-ink text-paper">
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4 transition-transform duration-500 group-hover/btn:translate-x-0.5" strokeWidth={1.75} />}
               </span>
@@ -261,6 +287,7 @@ function Review({ onEdit }: { onEdit: (s: StepIndex) => void }) {
     <div>
       <div className="text-[0.95rem]">
         <SummaryRow label={r.name} value={sel.customerName || null} step={0} onEdit={onEdit} />
+        <SummaryRow label={r.email} value={state.email.trim() || null} step={0} onEdit={onEdit} />
         <SummaryRow label={r.phone} value={state.phone.trim() || null} step={0} onEdit={onEdit} />
         <SummaryRow label={r.services} value={sel.serviceNames.join(', ') || null} step={1} onEdit={onEdit} />
         <SummaryRow label={r.barber} value={sel.barber?.name ?? null} step={2} onEdit={onEdit} />
@@ -331,8 +358,10 @@ function Confirmation({ onRestart, onManage }: { onRestart: () => void; onManage
         </div>
       </div>
       <p className="mt-3 text-xs leading-relaxed text-paper/55">{t.panel.keepRef}</p>
+      {state.booked && <MailNotice apptId={state.booked.id} code={state.booked.code} className="mt-4" />}
       <div className="mt-5 text-[0.95rem]">
         <SummaryRow label={r.name} value={sel.customerName} step={0} />
+        <SummaryRow label={r.email} value={state.email.trim()} step={0} />
         <SummaryRow label={r.services} value={sel.serviceNames.join(', ')} step={1} />
         <SummaryRow label={r.barber} value={sel.barber?.name ?? null} step={2} />
         <SummaryRow label={r.when} value={sel.dateLabel && sel.timeLabel ? `${sel.dateLabel}, ${sel.timeLabel}` : null} step={3} />

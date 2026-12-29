@@ -8,6 +8,7 @@ import { SUBJECTS, useContact, type Subject } from '../context/contact'
 import { SectionLabel } from '../components/SectionLabel'
 import { Lockup } from '../components/Logo'
 import { Button } from '../components/Button'
+import { SocialLinks } from '../components/SocialIcons'
 import { navLinks, site } from '../data/site'
 import { scrollToId } from '../lib/scroll'
 import { nextFreeChair } from '../lib/schedule'
@@ -247,11 +248,12 @@ export function Footer() {
           </div>
           <div>
             <div className="label mb-4 text-paper/40">{t.footer.follow}</div>
-            <ul className="space-y-2.5 text-sm">
+            <SocialLinks newTabLabel={t.social.newTab} />
+            <ul className="mt-4 space-y-2.5 text-sm">
               {site.socials.map((s) => (
-                <li key={s.label}>
-                  <a href={s.href} target="_blank" rel="noreferrer" className="text-paper/70 hover:text-paper">
-                    {s.label}
+                <li key={s.id}>
+                  <a href={s.href} target="_blank" rel="noopener noreferrer" className="text-paper/70 hover:text-paper">
+                    {s.label} <span className="text-paper/40">{s.handle}</span>
                   </a>
                 </li>
               ))}

@@ -73,10 +73,10 @@ function CustomerSheet({ client, onClose }: { client: Client | null; onClose: ()
   const { data, updateClient } = useStore()
   const act = useAct()
   const c = client ? (data.clients.find((x) => x.id === client.id) ?? client) : null
-  const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', notes: '' })
+  const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', email: '', notes: '' })
   const [appt, setAppt] = useState<Appointment | null>(null)
   useEffect(() => {
-    if (c) setForm({ firstName: c.firstName, lastName: c.lastName, phone: c.phone, notes: c.notes })
+    if (c) setForm({ firstName: c.firstName, lastName: c.lastName, phone: c.phone, email: c.email ?? '', notes: c.notes })
   }, [c?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = c ? data.appointments.filter((a) => a.clientId === c.id).sort((a, b) => b.start.localeCompare(a.start)) : []
   const nowIso = new Date().toISOString()
@@ -122,11 +122,12 @@ function CustomerSheet({ client, onClose }: { client: Client | null; onClose: ()
             <Field label={t.form.lastName}>
               <input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} maxLength={40} className={inputCls} />
             </Field>
-            <div className="sm:col-span-2">
-              <Field label={t.form.phone}>
-                <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={22} className={inputCls} />
-              </Field>
-            </div>
+            <Field label={t.form.phone}>
+              <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={22} className={inputCls} />
+            </Field>
+            <Field label={t.form.emailOpt}>
+              <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} maxLength={120} className={inputCls} />
+            </Field>
             <div className="sm:col-span-2">
               <Field label={t.customers.notes}>
                 <textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={500} className={`${inputCls} resize-none`} />

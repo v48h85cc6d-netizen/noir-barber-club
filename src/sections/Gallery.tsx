@@ -6,14 +6,15 @@ import { useBooking } from '../context/booking'
 import { SectionLabel } from '../components/SectionLabel'
 import { Img } from '../components/Img'
 import { Modal } from '../components/Modal'
-import { gallery, services } from '../data/content'
-import { formatPrice } from '../data/site'
+import { gallery } from '../data/content'
+import { useCatalog } from '../booking/catalog'
 import { useI18n } from '../i18n'
 
 export function Gallery() {
   const root = useRef<HTMLElement>(null)
   const { bookService } = useBooking()
-  const { t, locale } = useI18n()
+  const { t, locale, fmt } = useI18n()
+  const { services } = useCatalog()
   const [active, setActive] = useState<number | null>(null)
   useReveal(root)
 
@@ -33,8 +34,8 @@ export function Gallery() {
 
         <ul data-reveal="stagger" className="mt-10 grid grid-cols-2 gap-2 md:mt-14 md:gap-3 lg:grid-cols-3">
           {gallery.map((g, i) => {
-            const svc = services.find((s) => s.id === g.service)
-            const caption = t.gallery.captions[g.service]
+            const svc = services.find((s) => s.id === g.service && s.bookable)
+            const caption = t.gallery.captions[g.caption]
             return (
               <li key={g.id} className="group relative overflow-hidden rounded-2xl bg-coal">
                 <button
@@ -70,7 +71,7 @@ export function Gallery() {
                       </button>
                     )}
                   </div>
-                  {svc && <span className="shrink-0 text-sm font-semibold tabular-nums md:text-lg">{formatPrice(svc.price)}</span>}
+                  {svc && <span className="shrink-0 text-sm font-semibold tabular-nums md:text-lg">{fmt.price(svc.price)}</span>}
                 </div>
               </li>
             )
@@ -107,7 +108,7 @@ function Lightbox({ index, onChange }: { index: number | null; onChange: (i: num
 
   const { t } = useI18n()
   const item = index !== null ? gallery[index] : null
-  const caption = item ? t.gallery.captions[item.service] : ''
+  const caption = item ? t.gallery.captions[item.caption] : ''
   return (
     <Modal open={index !== null} onClose={close} label={t.gallery.viewer} variant="full">
       <div className="flex h-full w-full flex-col items-center justify-center gap-5 px-4 py-16 text-paper">

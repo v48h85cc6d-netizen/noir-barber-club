@@ -130,7 +130,8 @@ export function Barbers() {
               <Button variant="light" onClick={() => bookBarber(b.id)} aria-label={t.barbers.bookWith(b.name)}>
                 {t.barbers.bookWith(b.name.split(' ')[0])}
               </Button>
-              <a
+{b.instagram && (
+                <a
                 href={`https://instagram.com/${b.instagram.slice(1)}`}
                 target="_blank"
                 rel="noreferrer"
@@ -139,6 +140,7 @@ export function Barbers() {
                 <AtSign className="size-3" />
                 {b.instagram.slice(1)}
               </a>
+              )}
             </div>
           </article>
         ))}

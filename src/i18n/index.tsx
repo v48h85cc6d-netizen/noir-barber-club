@@ -2,26 +2,36 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import en, { type Dict } from './en'
 import de from './de'
 import sq from './sq'
+import mk from './mk'
+import tr from './tr'
 
-/** Order shown in the switcher. */
-export const LOCALES = ['sq', 'de', 'en'] as const
+/** Order shown in the switcher: Albanian, Macedonian, Turkish, English, German. */
+export const LOCALES = ['sq', 'mk', 'tr', 'en', 'de'] as const
 export type Locale = (typeof LOCALES)[number]
 export const DEFAULT_LOCALE: Locale = 'en'
 
-const dictionaries: Record<Locale, Dict> = { en, de, sq }
+const dictionaries: Record<Locale, Dict> = { en, de, sq, mk, tr }
 /** BCP 47 tags used for Intl date/number formatting. */
-const intlTags: Record<Locale, string> = { en: 'en-GB', de: 'de-DE', sq: 'sq-AL' }
-const STORAGE_KEY = 'noir.locale'
+const intlTags: Record<Locale, string> = { en: 'en-GB', de: 'de-DE', sq: 'sq-AL', mk: 'mk-MK', tr: 'tr-TR' }
+/** The site-wide choice. The dashboard also keeps one per signed-in person. */
+export const STORAGE_KEY = 'yb.locale'
 
 const isLocale = (v: unknown): v is Locale => typeof v === 'string' && (LOCALES as readonly string[]).includes(v)
 
-/** First visit → English. Afterwards the visitor's last choice, or an explicit ?lang= link. */
+/**
+ * An explicit ?lang= link, else the last choice (this key, then the site-wide
+ * one), else the browser language when it is one of the five, else English.
+ */
 function initialLocale(storageKey: string): Locale {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get('lang')
     if (isLocale(fromUrl)) return fromUrl
-    const stored = window.localStorage.getItem(storageKey)
+    const stored = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(STORAGE_KEY)
     if (isLocale(stored)) return stored
+    for (const l of navigator.languages ?? [navigator.language]) {
+      const base = l?.slice(0, 2).toLowerCase()
+      if (isLocale(base)) return base
+    }
   } catch {
     /* storage unavailable (private mode etc.) */
   }
@@ -29,14 +39,29 @@ function initialLocale(storageKey: string): Locale {
 }
 
 /**
- * Albanian calendar names. Chromium ships without Albanian locale data, so
- * Intl would silently fall back to English; these tables cover that case.
+ * Calendar names for languages a browser may ship without (Chromium has no
+ * Albanian locale data, and some builds lack Macedonian), so Intl never
+ * silently falls back to English.
  */
-const SQ = {
-  weekdays: ['e diel', 'e hënë', 'e martë', 'e mërkurë', 'e enjte', 'e premte', 'e shtunë'],
-  weekdaysShort: ['Die', 'Hën', 'Mar', 'Mër', 'Enj', 'Pre', 'Sht'],
-  months: ['janar', 'shkurt', 'mars', 'prill', 'maj', 'qershor', 'korrik', 'gusht', 'shtator', 'tetor', 'nëntor', 'dhjetor'],
-  monthsShort: ['jan', 'shk', 'mar', 'pri', 'maj', 'qer', 'korr', 'gush', 'sht', 'tet', 'nën', 'dhj'],
+const CAL: Partial<Record<Locale, { weekdays: string[]; weekdaysShort: string[]; months: string[]; monthsShort: string[] }>> = {
+  sq: {
+    weekdays: ['e diel', 'e hënë', 'e martë', 'e mërkurë', 'e enjte', 'e premte', 'e shtunë'],
+    weekdaysShort: ['Die', 'Hën', 'Mar', 'Mër', 'Enj', 'Pre', 'Sht'],
+    months: ['janar', 'shkurt', 'mars', 'prill', 'maj', 'qershor', 'korrik', 'gusht', 'shtator', 'tetor', 'nëntor', 'dhjetor'],
+    monthsShort: ['jan', 'shk', 'mar', 'pri', 'maj', 'qer', 'korr', 'gush', 'sht', 'tet', 'nën', 'dhj'],
+  },
+  mk: {
+    weekdays: ['недела', 'понеделник', 'вторник', 'среда', 'четврток', 'петок', 'сабота'],
+    weekdaysShort: ['нед.', 'пон.', 'вто.', 'сре.', 'чет.', 'пет.', 'саб.'],
+    months: ['јануари', 'февруари', 'март', 'април', 'мај', 'јуни', 'јули', 'август', 'септември', 'октомври', 'ноември', 'декември'],
+    monthsShort: ['јан.', 'фев.', 'мар.', 'апр.', 'мај', 'јун.', 'јул.', 'авг.', 'сеп.', 'окт.', 'ное.', 'дек.'],
+  },
+  tr: {
+    weekdays: ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'],
+    weekdaysShort: ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'],
+    months: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'],
+    monthsShort: ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'],
+  },
 }
 
 const supported = (tag: string) => {
@@ -49,24 +74,27 @@ const supported = (tag: string) => {
 
 export function makeFormat(locale: Locale) {
   const tag = intlTags[locale]
-  const native = locale !== 'sq' || supported(tag)
+  const cal = CAL[locale]
+  const native = !cal || supported(tag)
 
-  /** Albanian fallback for the few patterns the site uses (weekday / day / month). */
-  const sqDate = (d: Date, o: Intl.DateTimeFormatOptions) => {
-    const wd = o.weekday ? (o.weekday === 'long' ? SQ.weekdays : SQ.weekdaysShort)[d.getDay()] : ''
-    const mo = o.month ? (o.month === 'long' ? SQ.months : SQ.monthsShort)[d.getMonth()] : ''
-    const dm = [o.day ? d.getDate() : '', mo].filter(Boolean).join(' ')
+  /** Fallback for the patterns the site uses (weekday / day / month / year). */
+  const fbDate = (d: Date, o: Intl.DateTimeFormatOptions) => {
+    const wd = o.weekday ? (o.weekday === 'long' ? cal!.weekdays : cal!.weekdaysShort)[d.getDay()] : ''
+    const mo = o.month ? (o.month === 'long' ? cal!.months : cal!.monthsShort)[d.getMonth()] : ''
+    const dm = [o.day ? d.getDate() : '', mo, o.year ? d.getFullYear() : ''].filter(Boolean).join(' ')
     return [wd, dm].filter(Boolean).join(', ')
   }
 
   return {
     tag,
     /** e.g. "Sat 22 November" / "Sa., 22. November" / "Sht, 22 nëntor" */
-    date: (d: Date, opts: Intl.DateTimeFormatOptions) => (native ? d.toLocaleDateString(tag, opts) : sqDate(d, opts)),
+    date: (d: Date, opts: Intl.DateTimeFormatOptions) => (native ? d.toLocaleDateString(tag, opts) : fbDate(d, opts)),
     weekday: (d: Date, style: 'long' | 'short' = 'long') =>
-      native ? d.toLocaleDateString(tag, { weekday: style }) : (style === 'long' ? SQ.weekdays : SQ.weekdaysShort)[d.getDay()],
-    // Albanian uses a decimal comma and a space as thousands separator (same as French formatting)
-    number: (n: number, opts?: Intl.NumberFormatOptions) => n.toLocaleString(native ? tag : 'fr-FR', opts),
+      native ? d.toLocaleDateString(tag, { weekday: style }) : (style === 'long' ? cal!.weekdays : cal!.weekdaysShort)[d.getDay()],
+    // fallback: Albanian/Macedonian/Turkish use a decimal comma; de-DE matches their thousands dot closely enough
+    number: (n: number, opts?: Intl.NumberFormatOptions) => n.toLocaleString(native ? tag : locale === 'sq' ? 'fr-FR' : 'de-DE', opts),
+    /** "1.250 MKD" — prices are whole denars */
+    price: (n: number) => `${n.toLocaleString(native ? tag : locale === 'sq' ? 'fr-FR' : 'de-DE', { maximumFractionDigits: 0 })} MKD`,
   }
 }
 

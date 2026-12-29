@@ -1,32 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertCircle, ArrowRight, CalendarCheck, Info, LogIn, RotateCcw, UserPlus, X } from 'lucide-react'
-import { STEPS, firstIncomplete, saveDraft, useBooking, type StepIndex } from '../context/booking'
-import { formatPrice, site } from '../data/site'
-import { auth, useSession } from '../demo/auth'
-import { createBooking } from '../demo/bookings'
-import { StepBarber, StepDate, StepDetails, StepService, StepTime } from './steps'
+import { AlertCircle, ArrowRight, CalendarSearch, Info, Loader2, RotateCcw, X } from 'lucide-react'
+import { STEPS, detailsComplete, firstIncomplete, useBooking, type StepIndex } from '../context/booking'
+import { site } from '../data/site'
+import { createBooking, rememberBooking } from '../demo/bookings'
+import { StepBarber, StepDateTime, StepDetails, StepServices } from './steps'
 import { SummaryRow, useSelection } from './Summary'
 import { useI18n } from '../i18n'
 
-const ease = [0.16, 1, 0.3, 1] as const
+export const ease = [0.16, 1, 0.3, 1] as const
 
-/** Slide-in booking panel. Opened from every "Book" control on the page. */
-export function BookingDrawer() {
-  const { isOpen, close } = useBooking()
-  const { t } = useI18n()
+/** The dark slide-in panel used for booking and for "My booking". */
+export function Drawer({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null)
-
   useEffect(() => {
-    if (!isOpen) return
+    if (!open) return
     const prev = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close()
+      if (e.key === 'Escape') onClose()
       if (e.key === 'Tab' && panel.current) {
-        const f = panel.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        )
+        const f = panel.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
         if (!f.length) return
         const first = f[0]
         const last = f[f.length - 1]
@@ -48,26 +42,25 @@ export function BookingDrawer() {
       document.documentElement.style.overflow = overflow
       prev?.focus?.()
     }
-  }, [isOpen, close])
+  }, [open, onClose])
 
   return createPortal(
     <AnimatePresence>
-      {isOpen && (
+      {open && (
         <motion.div className="fixed inset-0 z-[110]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }}>
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-[6px]" onClick={close} aria-hidden />
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-[6px]" onClick={onClose} aria-hidden />
           <motion.div
             ref={panel}
-            id="booking-panel"
             role="dialog"
             aria-modal="true"
-            aria-label={t.panel.dialog}
+            aria-label={label}
             className="absolute inset-y-0 right-0 flex w-full flex-col bg-coal text-paper shadow-[-40px_0_80px_-20px_rgba(0,0,0,0.6)] sm:w-[560px] lg:w-[min(46vw,640px)]"
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.7, ease }}
           >
-            <BookingFlow />
+            {children}
           </motion.div>
         </motion.div>
       )}
@@ -76,25 +69,51 @@ export function BookingDrawer() {
   )
 }
 
-function BookingFlow() {
-  const { state, dispatch, close } = useBooking()
+export function DrawerHeader({ eyebrow, title, onClose, closeLabel, progress }: { eyebrow: string; title: string; onClose: () => void; closeLabel: string; progress?: number }) {
+  return (
+    <div className="px-5 pt-5 md:px-8 md:pt-7">
+      <div className="flex items-center justify-between">
+        <span className="label text-paper/45">{eyebrow}</span>
+        <button type="button" data-close onClick={onClose} aria-label={closeLabel} className="grid size-10 place-items-center rounded-full border border-line transition-colors hover:border-paper/50">
+          <X className="size-4" strokeWidth={1.5} />
+        </button>
+      </div>
+      <h2 className="display mt-4 text-[clamp(1.9rem,4vw,2.6rem)] font-bold">{title}</h2>
+      <div className="mt-4 h-px bg-line">
+        {progress !== undefined && <motion.div className="h-px bg-paper" animate={{ width: `${progress * 100}%` }} transition={{ duration: 0.6, ease }} />}
+      </div>
+    </div>
+  )
+}
+
+/** Slide-in booking panel. Opened from every "Book" control on the page. */
+export function BookingDrawer() {
+  const { isOpen, close } = useBooking()
   const { t } = useI18n()
-  const session = useSession()
+  return (
+    <Drawer open={isOpen} onClose={close} label={t.panel.dialog}>
+      <BookingFlow />
+    </Drawer>
+  )
+}
+
+function BookingFlow() {
+  const { state, dispatch, close, openManage } = useBooking()
+  const { t, fmt } = useI18n()
   const sel = useSelection()
   const [dir, setDir] = useState(1)
-  const [agreed, setAgreed] = useState(false)
-  const [agreeError, setAgreeError] = useState(false)
+  const [showErrors, setShowErrors] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const done = !!state.booked
-  const customer = session?.role === 'customer' ? session : null
 
   const latest = useRef(state)
   useEffect(() => {
     latest.current = state
   })
 
-  const canNext = [!!state.barberId, !!state.serviceId, !!state.date, !!state.time, true, agreed][state.step]
+  const canNext = [detailsComplete(state), sel.picked.length > 0 && sel.duration > 0, !!state.barberId, !!state.date && !!state.time, true][state.step]
 
   useEffect(() => {
     body.current?.scrollTo({ top: 0 })
@@ -117,69 +136,57 @@ function BookingFlow() {
     }, 380)
   }
 
-  /** Keep the choices and send the visitor to sign in / register; they come back to this review. */
-  const toAccount = (page: 'login' | 'register') => {
-    saveDraft({ barberId: state.barberId, serviceId: state.serviceId, date: state.date, time: state.time, notes: state.notes })
-    window.location.assign(`/account/${page}?next=booking`)
-  }
-
-  const confirm = () => {
-    if (!agreed) return setAgreeError(true)
-    if (!customer) return toAccount('login')
-    const r = createBooking(session, { barberId: state.barberId!, serviceId: state.serviceId!, date: state.date!, time: state.time!, note: state.notes })
+  const confirm = async () => {
+    if (busy) return
+    setBusy(true)
+    const r = await createBooking({
+      firstName: state.firstName,
+      lastName: state.lastName,
+      phone: state.phone,
+      serviceIds: state.serviceIds,
+      barberId: state.barberId!,
+      date: state.date!,
+      time: state.time!,
+      note: state.notes,
+    })
+    setBusy(false)
     if (r.ok) {
       setError(null)
-      dispatch({ type: 'booked', booked: { id: r.appointment.id, ref: r.appointment.ref!, barberId: r.appointment.barberId } })
+      rememberBooking({ ref: r.appointment.ref, code: r.manageCode, start: r.appointment.start })
+      dispatch({ type: 'booked', booked: { id: r.appointment.id, ref: r.appointment.ref, code: r.manageCode } })
       return
     }
-    if (r.error === 'slot_taken') {
+    if (r.error === 'slot_taken' || r.error === 'too_soon') {
       // the time was taken meanwhile: back to the times, with the reason
       dispatch({ type: 'time', time: null })
       setDir(-1)
       dispatch({ type: 'step', step: 3 })
-      setError(t.panel.errSlotTaken)
+      setError(r.error === 'slot_taken' ? t.panel.errSlotTaken : t.panel.errTooSoon)
+    } else if (r.error === 'service_unavailable') {
+      setDir(-1)
+      dispatch({ type: 'step', step: 1 })
+      setError(t.panel.errService)
     } else setError(r.error === 'outside_window' ? t.panel.errWindow : t.panel.errGeneric)
   }
 
   const next = () => {
-    if (state.step === 5) return confirm()
+    if (state.step === 4) return void confirm()
+    if (state.step === 0 && !canNext) return setShowErrors(true)
     if (canNext) goTo((state.step + 1) as StepIndex)
   }
 
-  const summary = [sel.serviceName, sel.service && formatPrice(sel.service.price), sel.barber?.name.split(' ')[0] ?? (state.barberId === 'any' ? t.panel.firstFree : null), state.time]
-    .filter(Boolean)
-    .join(' · ')
-
-  const staff = session && session.role !== 'customer'
-  const nextLabel = state.step === 5 ? (customer ? t.panel.confirm : t.panel.signInToConfirm) : t.panel.continue
+  const summary = [sel.picked.length ? fmt.price(sel.price) : null, sel.duration ? `${sel.duration} ${t.common.min}` : null, sel.barber?.name, state.time].filter(Boolean).join(' · ')
 
   return (
     <>
-      {/* Header */}
-      <div className="px-5 pt-5 md:px-8 md:pt-7">
-        <div className="flex items-center justify-between">
-          <span className="label text-paper/45">{done ? t.panel.demoRequest : t.panel.stepOf(state.step + 1, STEPS.length)}</span>
-          <button
-            type="button"
-            data-close
-            onClick={close}
-            aria-label={t.panel.closeBooking}
-            className="grid size-10 place-items-center rounded-full border border-line transition-colors hover:border-paper/50"
-          >
-            <X className="size-4" strokeWidth={1.5} />
-          </button>
-        </div>
-        <h2 className="display mt-4 text-[clamp(1.9rem,4vw,2.6rem)] font-bold">{done ? t.panel.previewComplete : t.panel.titles[state.step]}</h2>
-        <div className="mt-4 h-px bg-line">
-          <motion.div
-            className="h-px bg-paper"
-            animate={{ width: done ? '100%' : `${((state.step + 1) / STEPS.length) * 100}%` }}
-            transition={{ duration: 0.6, ease }}
-          />
-        </div>
-      </div>
+      <DrawerHeader
+        eyebrow={done ? t.panel.booked : t.panel.stepOf(state.step + 1, STEPS.length)}
+        title={done ? t.panel.bookedTitle : t.panel.titles[state.step]}
+        onClose={close}
+        closeLabel={t.panel.closeBooking}
+        progress={done ? 1 : (state.step + 1) / STEPS.length}
+      />
 
-      {/* Body */}
       <div ref={body} className="relative flex-1 overflow-y-auto overscroll-contain px-5 py-6 md:px-8">
         {error && !done && (
           <p role="alert" className="mb-5 flex gap-2.5 rounded-xl border border-[#d96c5f]/40 bg-[#d96c5f]/10 p-3 text-sm text-[#f0b2a9]">
@@ -188,10 +195,11 @@ function BookingFlow() {
         )}
         {done ? (
           <Confirmation
+            onManage={() => openManage(state.booked!.ref, state.booked!.code)}
             onRestart={() => {
-              setAgreed(false)
               setError(null)
-              dispatch({ type: 'reset' })
+              setShowErrors(false)
+              dispatch({ type: 'reset', keepDetails: true })
             }}
           />
         ) : (
@@ -199,39 +207,22 @@ function BookingFlow() {
             <motion.div
               key={state.step}
               custom={dir}
-              variants={{
-                enter: (d: number) => ({ opacity: 0, x: d * 30 }),
-                center: { opacity: 1, x: 0 },
-                exit: (d: number) => ({ opacity: 0, x: d * -30 }),
-              }}
+              variants={{ enter: (d: number) => ({ opacity: 0, x: d * 30 }), center: { opacity: 1, x: 0 }, exit: (d: number) => ({ opacity: 0, x: d * -30 }) }}
               initial="enter"
               animate="center"
               exit="exit"
               transition={{ duration: 0.4, ease }}
             >
-              {state.step === 0 && <StepBarber onPicked={autoAdvance(0)} />}
-              {state.step === 1 && <StepService onPicked={autoAdvance(1)} />}
-              {state.step === 2 && <StepDate onPicked={autoAdvance(2)} />}
-              {state.step === 3 && <StepTime onPicked={autoAdvance(3)} onChangeDate={() => goTo(2)} />}
-              {state.step === 4 && <StepDetails />}
-              {state.step === 5 && (
-                <Review
-                  onEdit={goTo}
-                  agreed={agreed}
-                  agreeError={agreeError}
-                  onAgree={(v) => {
-                    setAgreed(v)
-                    if (v) setAgreeError(false)
-                  }}
-                  onAccount={toAccount}
-                />
-              )}
+              {state.step === 0 && <StepDetails showErrors={showErrors} />}
+              {state.step === 1 && <StepServices />}
+              {state.step === 2 && <StepBarber onPicked={autoAdvance(2)} />}
+              {state.step === 3 && <StepDateTime onPicked={autoAdvance(3)} />}
+              {state.step === 4 && <Review onEdit={goTo} />}
             </motion.div>
           </AnimatePresence>
         )}
       </div>
 
-      {/* Footer */}
       <div className="flex items-center gap-3 border-t border-line px-5 py-3.5 md:px-8">
         <span className="label min-w-0 flex-1 truncate text-paper/45">{done ? t.panel.footerDone : summary || t.panel.nothingYet}</span>
         {!done && (
@@ -244,12 +235,12 @@ function BookingFlow() {
             <button
               type="button"
               onClick={next}
-              disabled={(!canNext && state.step < 4) || (state.step === 5 && !!staff)}
+              disabled={(!canNext && state.step > 0) || busy}
               className="group/btn flex h-11 shrink-0 items-center gap-2 rounded-full bg-paper pl-5 pr-1.5 text-sm font-medium text-ink transition-opacity disabled:opacity-30"
             >
-              {nextLabel}
+              {state.step === 4 ? t.panel.confirm : t.panel.continue}
               <span className="grid size-8 place-items-center rounded-full bg-ink text-paper">
-                <ArrowRight className="size-4 transition-transform duration-500 group-hover/btn:translate-x-0.5" strokeWidth={1.75} />
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4 transition-transform duration-500 group-hover/btn:translate-x-0.5" strokeWidth={1.75} />}
               </span>
             </button>
           </>
@@ -259,73 +250,42 @@ function BookingFlow() {
   )
 }
 
-/* ———————————————————————— 6. Review ———————————————————————— */
+/* ———————————————————————— 5. Summary ———————————————————————— */
 
-function Review({
-  onEdit,
-  agreed,
-  agreeError,
-  onAgree,
-  onAccount,
-}: {
-  onEdit: (s: StepIndex) => void
-  agreed: boolean
-  agreeError: boolean
-  onAgree: (v: boolean) => void
-  onAccount: (page: 'login' | 'register') => void
-}) {
-  const { state } = useBooking()
-  const { t } = useI18n()
-  const session = useSession()
+function Review({ onEdit }: { onEdit: (s: StepIndex) => void }) {
+  const { state, dispatch } = useBooking()
+  const { t, fmt } = useI18n()
   const sel = useSelection()
   const r = t.panel.rows
   return (
     <div>
       <div className="text-[0.95rem]">
-        <SummaryRow label={r.barber} value={sel.barberLabel} step={0} onEdit={onEdit} />
-        <SummaryRow label={r.service} value={sel.service ? `${sel.serviceName} · ${sel.service.duration} ${t.common.min}` : null} step={1} onEdit={onEdit} />
-        <SummaryRow label={r.date} value={sel.dateLabel} step={2} onEdit={onEdit} />
+        <SummaryRow label={r.name} value={sel.customerName || null} step={0} onEdit={onEdit} />
+        <SummaryRow label={r.phone} value={state.phone.trim() || null} step={0} onEdit={onEdit} />
+        <SummaryRow label={r.services} value={sel.serviceNames.join(', ') || null} step={1} onEdit={onEdit} />
+        <SummaryRow label={r.barber} value={sel.barber?.name ?? null} step={2} onEdit={onEdit} />
+        <SummaryRow label={r.date} value={sel.dateLabel} step={3} onEdit={onEdit} />
         <SummaryRow label={r.time} value={sel.timeLabel} step={3} onEdit={onEdit} />
-        {session?.role === 'customer' && (
-          <>
-            <SummaryRow label={r.name} value={session.name} step={4} />
-            <SummaryRow label={r.contact} value={`${session.phone} · ${session.email}`} step={4} />
-          </>
-        )}
-        {state.notes && <SummaryRow label={r.notes} value={state.notes} step={4} onEdit={onEdit} />}
+        <SummaryRow label={r.duration} value={sel.duration ? `${sel.duration} ${t.common.min}` : null} step={1} />
       </div>
       <div className="mt-6 flex items-end justify-between">
-        <span className="label text-paper/45">{t.panel.payInShop}</span>
-        <span className="text-4xl font-bold tabular-nums [font-stretch:125%]">{sel.service ? formatPrice(sel.service.price) : '—'}</span>
+        <span className="label text-paper/45">
+          {r.total}
+          <span className="mt-1 block normal-case tracking-normal text-paper/40">{t.panel.payInShop}</span>
+        </span>
+        <span className="text-4xl font-bold tabular-nums [font-stretch:125%]">{fmt.price(sel.price)}</span>
       </div>
-
-      <label className={`mt-7 flex cursor-pointer items-start gap-3 text-sm ${agreeError ? 'text-[#e58a7e]' : 'text-paper/65'}`}>
-        <input type="checkbox" checked={agreed} onChange={(e) => onAgree(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-paper" />
-        <span>{t.panel.agree}</span>
+      <label className="mt-7 block">
+        <span className="label text-paper/45">{t.steps.notesLabel}</span>
+        <textarea
+          rows={2}
+          value={state.notes}
+          onChange={(e) => dispatch({ type: 'notes', notes: e.target.value })}
+          placeholder={t.steps.notesPh}
+          className="mt-2 w-full resize-none rounded-lg border border-line bg-ash/50 px-3.5 py-3 text-[0.95rem] outline-none transition-colors placeholder:text-paper/30 focus:border-paper/60"
+          maxLength={300}
+        />
       </label>
-
-      {!session && (
-        <div className="mt-6 rounded-xl border border-line bg-ash/40 p-4">
-          <p className="text-sm text-paper/70">{t.panel.accountNeeded}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => onAccount('login')} className="flex h-10 items-center gap-2 rounded-full bg-paper px-4 text-sm font-medium text-ink hover:bg-white">
-              <LogIn className="size-4" strokeWidth={1.75} /> {t.panel.signIn}
-            </button>
-            <button type="button" onClick={() => onAccount('register')} className="flex h-10 items-center gap-2 rounded-full border border-paper/30 px-4 text-sm hover:border-paper">
-              <UserPlus className="size-4" strokeWidth={1.75} /> {t.panel.register}
-            </button>
-          </div>
-        </div>
-      )}
-      {session && session.role !== 'customer' && (
-        <div className="mt-6 rounded-xl border border-[#d96c5f]/40 bg-[#d96c5f]/10 p-4 text-sm text-[#f0b2a9]">
-          {t.panel.staffNoBooking}
-          <button type="button" onClick={() => auth.signOut()} className="ml-2 underline underline-offset-4">
-            {t.panel.signOut}
-          </button>
-        </div>
-      )}
-
       <DemoNote className="mt-6" />
     </div>
   )
@@ -343,32 +303,46 @@ export function DemoNote({ className = '' }: { className?: string }) {
 
 /* ———————————————————————— Done ———————————————————————— */
 
-function Confirmation({ onRestart }: { onRestart: () => void }) {
+function Confirmation({ onRestart, onManage }: { onRestart: () => void; onManage: () => void }) {
   const { state } = useBooking()
-  const { t } = useI18n()
-  const session = useSession()
+  const { t, fmt } = useI18n()
   const sel = useSelection()
   const r = t.panel.rows
-  const first = (session?.name ?? '').trim().split(' ')[0]
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease }} role="status">
       <div className="label inline-flex items-center gap-2 rounded-full border border-paper/25 px-3 py-2 text-paper/70">
-        <span className="size-1.5 rounded-full bg-[#7fcfa6]" /> {t.panel.notBooked}
+        <span className="size-1.5 rounded-full bg-[#7fcfa6]" /> {t.panel.confirmedBadge}
       </div>
       <p className="mt-5 text-lg leading-snug">
-        {t.panel.thanks(first)} {t.panel.confirmLead} <span className="text-paper/55">{t.panel.confirmRest}</span>
+        {t.panel.thanks(state.firstName.trim())} {t.panel.confirmLead}
       </p>
-      <div className="mt-6 text-[0.95rem]">
-        <SummaryRow label={t.panel.ref} value={state.booked?.ref ?? null} step={0} />
-        <SummaryRow label={r.service} value={sel.service ? `${sel.serviceName} · ${sel.service.duration} ${t.common.min}` : null} step={1} />
-        <SummaryRow label={r.barber} value={state.barberId === 'any' && sel.barber ? t.panel.assigned(sel.barber.name) : sel.barberLabel} step={0} />
-        <SummaryRow label={r.when} value={sel.dateLabel && sel.timeLabel ? `${sel.dateLabel}, ${sel.timeLabel}` : null} step={2} />
-        <SummaryRow label={r.pay} value={sel.service ? t.panel.inShop(formatPrice(sel.service.price)) : null} step={3} />
+      <div className="mt-6 grid grid-cols-2 gap-2">
+        <div className="rounded-xl border border-paper/25 bg-ash/50 p-4">
+          <div className="label text-paper/45">{t.panel.ref}</div>
+          <div className="mt-1.5 font-mono text-lg font-semibold tracking-wider" data-testid="booking-ref">
+            {state.booked?.ref}
+          </div>
+        </div>
+        <div className="rounded-xl border border-line bg-ash/30 p-4">
+          <div className="label text-paper/45">{t.panel.code}</div>
+          <div className="mt-1.5 font-mono text-lg font-semibold tracking-wider" data-testid="manage-code">
+            {state.booked?.code}
+          </div>
+        </div>
+      </div>
+      <p className="mt-3 text-xs leading-relaxed text-paper/55">{t.panel.keepRef}</p>
+      <div className="mt-5 text-[0.95rem]">
+        <SummaryRow label={r.name} value={sel.customerName} step={0} />
+        <SummaryRow label={r.services} value={sel.serviceNames.join(', ')} step={1} />
+        <SummaryRow label={r.barber} value={sel.barber?.name ?? null} step={2} />
+        <SummaryRow label={r.when} value={sel.dateLabel && sel.timeLabel ? `${sel.dateLabel}, ${sel.timeLabel}` : null} step={3} />
+        <SummaryRow label={r.duration} value={`${sel.duration} ${t.common.min}`} step={1} />
+        <SummaryRow label={r.pay} value={t.panel.inShop(fmt.price(sel.price))} step={4} />
       </div>
       <div className="mt-7 flex flex-wrap gap-2">
-        <a href="/account/appointments" className="flex h-11 items-center gap-2 rounded-full bg-paper px-5 text-sm font-medium text-ink hover:bg-white">
-          <CalendarCheck className="size-4" strokeWidth={1.5} /> {t.panel.myAppointments}
-        </a>
+        <button type="button" onClick={onManage} className="flex h-11 items-center gap-2 rounded-full bg-paper px-5 text-sm font-medium text-ink hover:bg-white">
+          <CalendarSearch className="size-4" strokeWidth={1.5} /> {t.panel.manage}
+        </button>
         <button type="button" onClick={onRestart} className="flex h-11 items-center gap-2 rounded-full border border-paper/30 px-5 text-sm hover:border-paper">
           <RotateCcw className="size-4" strokeWidth={1.5} /> {t.panel.newBooking}
         </button>

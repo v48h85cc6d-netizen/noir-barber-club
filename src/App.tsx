@@ -1,19 +1,18 @@
 import { useEffect, useState } from 'react'
 import { ReadyContext } from './context/ready'
-import { BookingProvider, takeDraft, useBooking } from './context/booking'
+import { BookingProvider, useBooking } from './context/booking'
 import { ContactProvider } from './context/contact'
 import { ScrollTrigger } from './lib/gsap'
 import { Preloader } from './components/Preloader'
 import { Nav } from './components/Nav'
 import { BookingDrawer } from './booking/BookingWidget'
+import { ManageDrawer } from './booking/Manage'
 import { Hero } from './sections/Hero'
 import { Club } from './sections/Club'
 import { Booking } from './sections/Booking'
 import { Barbers } from './sections/Barbers'
 import { Services } from './sections/Services'
 import { Gallery } from './sections/Gallery'
-import { GiftCards } from './sections/GiftCards'
-import { Membership } from './sections/Membership'
 import { Reviews } from './sections/Reviews'
 import { Visit } from './sections/Visit'
 import { Footer } from './sections/Footer'
@@ -42,13 +41,12 @@ export default function App() {
             <Barbers />
             <Services />
             <Gallery />
-            <GiftCards />
-            <Membership />
             <Reviews />
             <Visit />
           </main>
           <Footer />
           <BookingDrawer />
+          <ManageDrawer />
           <BookingDeepLink ready={ready} />
         </BookingProvider>
       </ContactProvider>
@@ -57,22 +55,23 @@ export default function App() {
 }
 
 /**
- * ?book=1 opens the booking panel (e.g. from the customer account);
- * ?book=resume re-opens the choices kept while the visitor signed in.
+ * ?book=1 opens the booking panel; ?manage=YB-XXXXXXXX opens "My booking"
+ * with the reference filled in (the phone number is still asked for).
  */
 function BookingDeepLink({ ready }: { ready: boolean }) {
-  const { open, resume } = useBooking()
+  const { open, openManage } = useBooking()
   useEffect(() => {
     if (!ready) return
     const params = new URLSearchParams(window.location.search)
     const book = params.get('book')
-    if (!book) return
+    const manage = params.get('manage')
+    if (!book && manage === null) return
     params.delete('book')
+    params.delete('manage')
     const qs = params.toString()
     window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
-    const draft = book === 'resume' ? takeDraft() : null
-    if (draft) resume(draft)
+    if (manage !== null) openManage(manage || undefined)
     else open()
-  }, [ready, open, resume])
+  }, [ready, open, openManage])
   return null
 }

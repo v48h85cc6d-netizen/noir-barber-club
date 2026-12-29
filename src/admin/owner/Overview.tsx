@@ -1,137 +1,105 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, ArrowUpRight, CalendarOff, CreditCard, Gift } from 'lucide-react'
+import { Plus, Receipt } from 'lucide-react'
 import { useStore } from '../data/store'
 import type { Appointment } from '../data/types'
-import { addDays, greetingPart, inRange, isLive, pctChange, revenueOf, startOfDay, startOfWeek, utilization } from '../data/select'
+import { greetingPart, inRange, isUnpaid, periodRange, revenueOf, sameDay, summary, type Period } from '../data/select'
 import { useAdminT } from '../i18n'
-import { Card, Kpi, PageHeader, BarberAvatar } from '../ui'
-import { AreaChart } from '../charts'
-import { AppointmentSheet, DayBoard } from '../appointments'
+import { Btn, Card, Empty, Kpi, PageHeader, Segmented, useNow } from '../ui'
+import { AppointmentForm, AppointmentSheet, ApptRow } from '../appointments'
 
+/** Yusuf's main screen: today's list first, then the totals for the chosen period. */
 export function Overview() {
-  const { t, fmt, money } = useAdminT()
+  const { t, money, fmt } = useAdminT()
   const { data, session } = useStore()
+  const now = useNow()
+  const [period, setPeriod] = useState<Period>('day')
   const [open, setOpen] = useState<Appointment | null>(null)
-  const now = new Date()
-  const today = startOfDay(now)
-  const tomorrow = addDays(today, 1)
+  const [editing, setEditing] = useState<Appointment | null>(null)
+  const [creating, setCreating] = useState(false)
 
-  const m = useMemo(() => {
-    const todayList = inRange(data.appointments, today, tomorrow)
-    const lastWeekSame = inRange(data.appointments, addDays(today, -7), addDays(today, -6))
-    const wk = startOfWeek(now)
-    const util = utilization(data, wk, addDays(wk, 7))
-    const utilPrev = utilization(data, addDays(wk, -7), wk)
-    const newIn = (from: Date, to: Date) => data.clients.filter((c) => new Date(c.since) >= from && new Date(c.since) < to).length
-    const series = Array.from({ length: 14 }, (_, i) => {
-      const d = addDays(today, i - 13)
-      return {
-        label: fmt.date(d, { weekday: 'long', day: 'numeric', month: 'long' }),
-        short: fmt.date(d, { day: 'numeric', month: 'short' }),
-        value: revenueOf(inRange(data.appointments, d, addDays(d, 1))),
-      }
-    })
-    return {
-      todayList,
-      revToday: revenueOf(todayList),
-      revPrev: revenueOf(lastWeekSame),
-      countToday: todayList.filter(isLive).length,
-      countPrev: lastWeekSame.filter(isLive).length,
-      util,
-      utilPrev,
-      newClients: newIn(addDays(today, -30), tomorrow),
-      newPrev: newIn(addDays(today, -60), addDays(today, -30)),
-      series,
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, fmt])
-
-  const alerts = [
-    ...(data.giftCards.filter((g) => g.payment === 'pending').length
-      ? [{ icon: CreditCard, text: t.overview.giftPending(data.giftCards.filter((g) => g.payment === 'pending').length), to: '/owner/gift-cards' }]
-      : []),
-    ...(data.giftCards.filter((g) => g.payment === 'paid' && g.delivery === 'manual_required').length
-      ? [{ icon: Gift, text: t.overview.manualDelivery(data.giftCards.filter((g) => g.payment === 'paid' && g.delivery === 'manual_required').length), to: '/owner/gift-cards' }]
-      : []),
-    ...(data.memberships.filter((x) => x.status === 'past_due').length
-      ? [{ icon: AlertTriangle, text: t.overview.pastDue(data.memberships.filter((x) => x.status === 'past_due').length), to: '/owner/memberships' }]
-      : []),
-    ...data.barbers.flatMap((b) =>
-      b.timeOff
-        .filter((o) => new Date(o.to) >= today && new Date(o.from) <= addDays(today, 21))
-        .map((o) => ({ icon: CalendarOff, text: t.overview.timeOff(b.name.split(' ')[0], fmt.date(new Date(o.from), { weekday: 'short', day: 'numeric', month: 'short' })), to: '/owner/barbers' })),
-    ),
-  ]
+  const [from, to] = periodRange(period, now)
+  const list = inRange(data.appointments, from, to)
+  const s = summary(list)
+  const today = data.appointments.filter((a) => sameDay(new Date(a.start), now)).sort((a, b) => a.start.localeCompare(b.start))
+  const todayLive = today.filter((a) => a.status !== 'cancelled')
+  const unpaidToday = today.filter(isUnpaid).length
+  const first = session.name.split(' ')[0]
 
   return (
-    <>
+    <div>
       <PageHeader
-        eyebrow={fmt.date(now, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        eyebrow={fmt.date(now, { weekday: 'long', day: 'numeric', month: 'long' })}
         title={
           <>
-            {t.overview.greet[greetingPart(now)]} <b>{session.name.split(' ')[0]}</b>
+            {t.overview.greeting[greetingPart(now)]}, <b>{first}</b>
           </>
         }
-        intro={t.overview.subtitle(m.countToday)}
+        intro={t.overview.intro}
+        actions={
+          <Btn tone="primary" size="lg" onClick={() => setCreating(true)}>
+            <Plus className="size-5" /> {t.overview.newAppointment}
+          </Btn>
+        }
       />
 
-      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
-        <Kpi accent label={t.overview.revenueToday} value={money(m.revToday)} delta={pctChange(m.revToday, m.revPrev)} />
-        <Kpi label={t.overview.bookingsToday} value={m.countToday} delta={pctChange(m.countToday, m.countPrev)} />
-        <Kpi label={t.overview.utilization} value={`${fmt.number(Math.round(m.util * 100))}%`} delta={pctChange(m.util, m.utilPrev)} />
-        <Kpi label={t.overview.newClients} value={m.newClients} delta={pctChange(m.newClients, m.newPrev)} />
-      </div>
-
-      <div className="mt-4 grid gap-4 md:mt-6 lg:grid-cols-3 md:gap-6">
-        <Card title={t.overview.revenueChart} className="lg:col-span-2">
-          <AreaChart data={m.series} format={(n) => money(n)} caption={t.overview.revenueChart} />
-        </Card>
-        <Card title={t.overview.attention}>
-          {alerts.length === 0 ? (
-            <p className="text-sm text-paper/50">{t.overview.allClear}</p>
+      <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
+        <Card
+          title={`${t.overview.todayList} · ${t.appts.count(todayLive.length)}`}
+          aside={
+            unpaidToday > 0 ? (
+              <Link to="/owner/closing" className="label inline-flex items-center gap-1.5 rounded-full bg-[#e0a43a]/15 px-3 py-1.5 text-[#83570a]">
+                <Receipt className="size-3.5" /> {t.overview.unpaidToday(unpaidToday)}
+              </Link>
+            ) : undefined
+          }
+        >
+          {today.length === 0 ? (
+            <Empty>{t.overview.nothingToday}</Empty>
           ) : (
-            <ul className="space-y-2">
-              {alerts.map((a, i) => (
-                <li key={i}>
-                  <Link to={a.to} className="group flex items-center gap-3 rounded-xl border border-paper/[0.06] bg-white/60 p-3 text-sm transition-colors hover:border-[#d2b07a]/40">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#d2b07a]/12 text-[#8a6a33]">
-                      <a.icon className="size-4" strokeWidth={1.5} />
-                    </span>
-                    <span className="flex-1 text-paper/80">{a.text}</span>
-                    <ArrowUpRight className="size-4 text-paper/30 transition-transform group-hover:rotate-45 group-hover:text-paper" />
-                  </Link>
-                </li>
+            <ul className="-mx-3 -my-1">
+              {today.map((a) => (
+                <ApptRow key={a.id} a={a} onOpen={setOpen} showBarber />
               ))}
             </ul>
           )}
         </Card>
+
+        <div className="space-y-4">
+          <Segmented
+            size="md"
+            value={period}
+            label={t.common.day}
+            onChange={setPeriod}
+            options={[
+              { id: 'day', label: t.common.today },
+              { id: 'week', label: t.common.week },
+              { id: 'month', label: t.common.month },
+            ]}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Kpi label={t.overview.todayAppointments} value={fmt.number(todayLive.length)} />
+            <Kpi label={t.overview.customers} value={fmt.number(data.clients.length)} hint={t.overview.customersHint(s.customers)} />
+            <Kpi label={t.overview.completed} value={fmt.number(s.completed)} />
+            <Kpi label={t.overview.pending} value={fmt.number(s.pending)} />
+            <Kpi label={t.overview.cancelled} value={fmt.number(s.cancelled)} />
+            <Kpi label={t.overview.revenue} value={money(s.revenue)} hint={t.overview.revenueHint} accent />
+            {data.barbers.map((b) => (
+              <Kpi key={b.id} label={t.overview.barberRevenue(b.name)} value={money(revenueOf(list.filter((a) => a.barberId === b.id)))} />
+            ))}
+          </div>
+        </div>
       </div>
 
-      <Card title={t.overview.todayBoard} className="mt-4 md:mt-6" aside={<span className="label text-paper/40">{t.overview.nowLabel} · {String(now.getHours()).padStart(2, '0')}:{String(now.getMinutes()).padStart(2, '0')}</span>}>
-        <DayBoard date={today} onOpen={setOpen} />
-      </Card>
-
-      <Card title={t.overview.perBarber} className="mt-4 md:mt-6">
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {data.barbers.map((b) => {
-            const list = m.todayList.filter((a) => a.barberId === b.id && isLive(a))
-            return (
-              <li key={b.id} className="flex items-center gap-3 rounded-xl border border-paper/[0.06] bg-white/60 p-3">
-                <BarberAvatar image={b.image} name={b.name} size={40} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{b.name}</div>
-                  <div className="text-xs text-paper/50">
-                    {list.length} {t.overview.booked} · {money(revenueOf(list))}
-                  </div>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      </Card>
-
-      <AppointmentSheet appt={open} onClose={() => setOpen(null)} />
-    </>
+      <AppointmentSheet
+        appt={open}
+        onClose={() => setOpen(null)}
+        onEdit={(a) => {
+          setOpen(null)
+          setEditing(a)
+        }}
+      />
+      <AppointmentForm open={creating || !!editing} editing={editing} onClose={() => (setCreating(false), setEditing(null))} />
+    </div>
   )
 }

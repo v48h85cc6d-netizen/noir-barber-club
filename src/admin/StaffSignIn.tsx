@@ -7,14 +7,13 @@ import { AuthLayout, DemoAuthNote, FormAlert, PasswordField, TextField } from '.
 import './admin.css'
 
 /**
- * /staff-login — one entrance for the NOIR team (owner and barbers).
- * Uses the existing account store via auth.signInStaff: the role comes from
- * the stored account, customers are refused and get no session, and the
- * dashboards keep their own role guards (/admin/owner, /admin/barber).
+ * /staff-login — one entrance for Yusuf and Besir. The role comes from the
+ * stored account (auth.signInStaff) and the dashboards keep their own role
+ * guards (/admin/owner, /admin/barber). Customers have no accounts.
  */
 export default function StaffSignInApp() {
   useEffect(() => {
-    document.title = 'Staff Sign In · NOIR Barber Club'
+    document.title = 'Staff sign-in · Yusuf Barber'
     document.documentElement.classList.add('cc-root')
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#f6f4ef')
     let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]')
@@ -26,7 +25,7 @@ export default function StaffSignInApp() {
     robots.content = 'noindex, nofollow'
   }, [])
   return (
-    <I18nProvider manageDocument={false}>
+    <I18nProvider storageKey="yb.locale" manageDocument={false}>
       <StaffSignIn />
     </I18nProvider>
   )
@@ -41,13 +40,13 @@ function StaffSignIn() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fieldErr, setFieldErr] = useState<{ email?: string; password?: string }>({})
-  const [error, setError] = useState<{ text: string; customer?: boolean } | null>(null)
+  const [error, setError] = useState<{ text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [showForgot, setShowForgot] = useState(false)
 
   // already signed in as staff: straight to the right dashboard
   useEffect(() => {
-    if (session && session.role !== 'customer') window.location.replace(dashboardFor(session.role))
+    if (session) window.location.replace(dashboardFor(session.role))
   }, [session])
 
   const submit = async (e: React.FormEvent) => {
@@ -69,13 +68,12 @@ function StaffSignIn() {
       return
     }
     setBusy(false)
-    if (r.error === 'not_staff') setError({ text: s.errNotStaff, customer: true })
-    else setError({ text: r.error === 'inactive' ? s.errInactive : s.errInvalid })
+    setError({ text: r.error === 'inactive' ? s.errInactive : s.errInvalid })
   }
 
   return (
     <AuthLayout eyebrow={s.eyebrow} intro={t.login.intro} backHref="/" backLabel={t.login.backToSite}>
-      <a href="/account/login" className="label inline-flex items-center gap-1.5 self-start text-paper/50 hover:text-paper">
+      <a href="/" className="label inline-flex items-center gap-1.5 self-start text-paper/50 hover:text-paper">
         <ArrowLeft className="size-3.5" /> {s.back}
       </a>
       <h1 className="display mt-4 text-[clamp(2rem,4.5vw,2.8rem)]">
@@ -87,14 +85,6 @@ function StaffSignIn() {
         {error && (
           <FormAlert>
             {error.text}
-            {error.customer && (
-              <>
-                {' '}
-                <a href="/account/login" className="underline underline-offset-4">
-                  {s.customerHere}
-                </a>
-              </>
-            )}
           </FormAlert>
         )}
         <TextField

@@ -1,21 +1,21 @@
 import { useEffect } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
-import { CalendarDays, CircleUserRound, Clock4, LogOut, Sun, Users, type LucideIcon } from 'lucide-react'
+import { Banknote, CalendarDays, CircleUserRound, Clock4, LogOut, Sun, type LucideIcon } from 'lucide-react'
 import { Wordmark } from '../../components/Logo'
 import { LanguageDropdown } from '../../components/LanguageSwitcher'
 import { useStore } from '../data/store'
 import { useAdminT } from '../i18n'
 import { DemoBanner } from '../DemoBanner'
-import { Clients } from '../owner/Clients'
 import { Today } from './Today'
 import { Calendar } from './Calendar'
+import { Earnings } from './Earnings'
 import { Schedule } from './Schedule'
 import { Profile } from './Profile'
 
-const tabs: { key: 'today' | 'calendar' | 'myClients' | 'schedule' | 'profile'; path: string; icon: LucideIcon }[] = [
+const tabs: { key: 'today' | 'calendar' | 'earnings' | 'schedule' | 'profile'; path: string; icon: LucideIcon }[] = [
   { key: 'today', path: 'today', icon: Sun },
   { key: 'calendar', path: 'calendar', icon: CalendarDays },
-  { key: 'myClients', path: 'clients', icon: Users },
+  { key: 'earnings', path: 'earnings', icon: Banknote },
   { key: 'schedule', path: 'schedule', icon: Clock4 },
   { key: 'profile', path: 'profile', icon: CircleUserRound },
 ]
@@ -51,7 +51,7 @@ export default function BarberApp({ onSignOut }: { onSignOut: () => void }) {
         <div className="mx-auto flex h-16 max-w-2xl items-center justify-between gap-3 px-4">
           <div className="flex min-w-0 items-center gap-3">
             <Wordmark className="w-20 shrink-0" />
-            <span className="label truncate text-[#8a6a33]" title={`${t.bApp.loggedInAs} ${me?.name ?? ''}`}>
+            <span className="label truncate text-[#8a6a33]" title={me.name}>
               {me?.name}
               <span className="hidden sm:inline"> · {t.common.barber}</span>
             </span>
@@ -70,7 +70,7 @@ export default function BarberApp({ onSignOut }: { onSignOut: () => void }) {
         <Routes>
           <Route path="today" element={<Today me={me} />} />
           <Route path="calendar" element={<Calendar />} />
-          <Route path="clients" element={<Clients compact />} />
+          <Route path="earnings" element={<Earnings />} />
           <Route path="schedule" element={<Schedule me={me} />} />
           <Route path="profile" element={<Profile me={me} onSignOut={onSignOut} />} />
           <Route path="*" element={<Navigate to="today" replace />} />

@@ -1,13 +1,18 @@
 /**
- * DEMO BOOKING SERVICE — availability, booking and cancelling against the
- * local demo database. Every rule is re-checked inside the write, so a slot
- * that was taken meanwhile (e.g. in another tab) is refused, never double
- * booked. The real backend repeats these checks on the server and in the
- * database (exclusion constraint on barber + time range).
+ * DEMO BOOKING SERVICE — availability, booking, finding and cancelling
+ * bookings against the local demo database. Customers have no accounts: they
+ * book with first name, last name and phone, and manage the booking with its
+ * reference plus either their phone number or the private manage code.
+ *
+ * Every rule is re-checked inside the write, while holding a lock shared by
+ * all tabs (withBookingLock), so a time that was taken meanwhile is refused,
+ * never double booked. Phase 2 repeats these checks in the database
+ * (exclusion constraint on barber + time range, see docs/phase2-schema.sql).
  */
-import type { Appointment, AppointmentStatus, BarberRecord, DemoData } from '../admin/data/types'
-import type { AuthSession } from './auth'
-import { readDb, shortId, updateDb } from './db'
+import type { Appointment, AppointmentItem, AppointmentStatus, BarberRecord, Client, DemoData, ServiceRecord } from '../admin/data/types'
+import { readDb, shortId, updateDb, withBookingLock } from './db'
+import { isPhone } from './auth'
+import { sha256 } from './sha256'
 
 export interface Slot {
   time: string
@@ -19,19 +24,36 @@ export const fromKey = (key: string) => {
   const [y, m, d] = key.split('-').map(Number)
   return new Date(y, m - 1, d)
 }
-const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
-const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-const at = (date: Date, time: string) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(toMin(time) / 60), toMin(time) % 60)
+export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+export const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+export const at = (date: Date, time: string) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(toMin(time) / 60), toMin(time) % 60)
 
 /** Minimum notice for online bookings made today. */
 export const LEAD_MINUTES = 30
-/** Statuses that keep the chair occupied. */
-const BLOCKING: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair', 'completed', 'no_show']
+/** Start times are offered every 15 minutes. */
+export const SLOT_STEP = 15
+/** Every status except cancelled keeps the time reserved. */
+export const BLOCKING: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair', 'completed', 'no_show']
 /** Statuses a customer may still cancel themselves. */
 export const CUSTOMER_CANCELLABLE: AppointmentStatus[] = ['booked', 'confirmed']
 
 export const activeBarbers = (d: DemoData) => d.barbers.filter((b) => b.active)
 export const activeServices = (d: DemoData) => d.services.filter((s) => s.active)
+/** Only active services with a configured duration can be booked. */
+export const isBookable = (s: ServiceRecord) => s.active && typeof s.duration === 'number' && s.duration > 0
+
+/** Price and duration of a selection, in the order of the menu. */
+export function totals(d: DemoData, serviceIds: readonly string[]) {
+  const picked = d.services.filter((s) => serviceIds.includes(s.id))
+  const items: AppointmentItem[] = picked.filter(isBookable).map((s) => ({ serviceId: s.id, price: s.price, duration: s.duration! }))
+  return {
+    items,
+    price: items.reduce((a, x) => a + x.price, 0),
+    duration: items.reduce((a, x) => a + x.duration, 0),
+    /** selected but not bookable (inactive or no duration) */
+    unbookable: picked.filter((s) => !isBookable(s)).map((s) => s.id),
+  }
+}
 
 /** Bookable days from today, as far ahead as the owner allows. */
 export function bookingDays(d: DemoData, from = new Date()) {
@@ -39,21 +61,51 @@ export function bookingDays(d: DemoData, from = new Date()) {
   return Array.from({ length: d.settings.bookingWindowDays }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
 }
 
-function onTimeOff(b: BarberRecord, date: Date) {
-  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  return b.timeOff.some((t) => new Date(t.from) <= day && day <= new Date(t.to))
+type Interval = [number, number]
+
+function subtract(list: Interval[], cut: Interval): Interval[] {
+  const out: Interval[] = []
+  for (const [s, e] of list) {
+    if (cut[1] <= s || cut[0] >= e) out.push([s, e])
+    else {
+      if (cut[0] > s) out.push([s, cut[0]])
+      if (cut[1] < e) out.push([cut[1], e])
+    }
+  }
+  return out
 }
 
-/** Does this barber (or, for 'any', at least one barber) work on that date? */
+/** Whole-day blocks (holiday, sick day …) covering this date. */
+export const blockedAllDay = (b: BarberRecord, date: Date) => {
+  const k = toKey(date)
+  return b.blocks.some((x) => !x.start && x.from <= k && k <= x.to)
+}
+
+/**
+ * The barber's bookable time on a date, in minutes after midnight:
+ * working hours minus weekly breaks minus blocked times. [] when off.
+ */
+export function workWindows(b: BarberRecord, date: Date): Interval[] {
+  const h = b.hours[date.getDay()]
+  if (!b.active || !h || blockedAllDay(b, date)) return []
+  let list: Interval[] = [[toMin(h.start), toMin(h.end)]]
+  for (const br of b.breaks) if (br.day === date.getDay()) list = subtract(list, [toMin(br.start), toMin(br.end)])
+  const k = toKey(date)
+  for (const x of b.blocks) if (x.start && x.end && x.from <= k && k <= x.to) list = subtract(list, [toMin(x.start), toMin(x.end)])
+  return list.filter(([s, e]) => e > s)
+}
+
+/** Does this barber (or, with null, any barber) work on that date? */
 export function worksOn(d: DemoData, barberId: string | null, date: Date) {
-  const list = !barberId || barberId === 'any' ? activeBarbers(d) : activeBarbers(d).filter((b) => b.id === barberId)
-  return list.some((b) => b.hours[date.getDay()] && !onTimeOff(b, date))
+  const list = barberId ? activeBarbers(d).filter((b) => b.id === barberId) : activeBarbers(d)
+  return list.some((b) => workWindows(b, date).length > 0)
 }
 
 /** Is anybody working that day at all (the shop is open)? */
-export const shopOpen = (d: DemoData, date: Date) => worksOn(d, 'any', date)
+export const shopOpen = (d: DemoData, date: Date) => worksOn(d, null, date)
 
-function busy(d: DemoData, barberId: string, start: Date, duration: number, ignoreId?: string) {
+/** Is the barber's chair taken anywhere in [start, start + duration)? */
+export function busy(d: DemoData, barberId: string, start: Date, duration: number, ignoreId?: string) {
   const buffer = d.settings.bufferMinutes * 60_000
   const s = start.getTime()
   const e = s + duration * 60_000
@@ -65,138 +117,290 @@ function busy(d: DemoData, barberId: string, start: Date, duration: number, igno
   })
 }
 
-function slotsForBarber(d: DemoData, b: BarberRecord, date: Date, duration: number, now: Date): Slot[] {
-  const h = b.hours[date.getDay()]
-  if (!b.active || !h || onTimeOff(b, date)) return []
-  const open = toMin(h.start)
-  const close = toMin(h.end)
-  const earliest = now.getTime() + LEAD_MINUTES * 60_000
+const fits = (windows: Interval[], m: number, duration: number) => windows.some(([s, e]) => m >= s && m + duration <= e)
+
+/** Start times for a barber on a date. Times that cannot hold the whole duration are not offered at all. */
+export function slotsForBarber(d: DemoData, b: BarberRecord, date: Date, duration: number, now = new Date(), opts: { ignoreId?: string; staff?: boolean } = {}): Slot[] {
+  const windows = workWindows(b, date)
+  if (!windows.length || duration <= 0) return []
+  const earliest = opts.staff ? -Infinity : now.getTime() + LEAD_MINUTES * 60_000
   const out: Slot[] = []
-  for (let m = open; m + duration <= close; m += 15) {
-    if (m % 30 !== 0 && duration >= 30) continue
+  const open = Math.min(...windows.map((w) => w[0]))
+  const close = Math.max(...windows.map((w) => w[1]))
+  for (let m = Math.ceil(open / SLOT_STEP) * SLOT_STEP; m + duration <= close; m += SLOT_STEP) {
+    if (!fits(windows, m, duration)) continue
     const start = at(date, toTime(m))
-    out.push({ time: toTime(m), available: start.getTime() >= earliest && !busy(d, b.id, start, duration) })
+    out.push({ time: toTime(m), available: start.getTime() >= earliest && !busy(d, b.id, start, duration, opts.ignoreId) })
   }
   return out
 }
 
-/** Time slots for a date. For 'any' barber a slot is free when at least one barber is free. */
-export function getSlots(d: DemoData, barberId: string | null, date: Date, duration: number, now = new Date()): Slot[] {
-  if (!barberId || barberId === 'any') {
-    const lists = activeBarbers(d)
-      .map((b) => slotsForBarber(d, b, date, duration, now))
-      .filter((l) => l.length)
-    if (!lists.length) return []
-    const times = [...new Set(lists.flatMap((l) => l.map((s) => s.time)))].sort()
-    return times.map((time) => ({ time, available: lists.some((l) => l.find((x) => x.time === time)?.available) }))
-  }
-  const b = d.barbers.find((x) => x.id === barberId)
+export function getSlots(d: DemoData, barberId: string, date: Date, duration: number, now = new Date()): Slot[] {
+  const b = activeBarbers(d).find((x) => x.id === barberId)
   return b ? slotsForBarber(d, b, date, duration, now) : []
 }
 
-/** First barber free for an 'any barber' slot. */
-export function firstFreeBarber(d: DemoData, date: Date, time: string, duration: number, now = new Date()) {
-  return activeBarbers(d).find((b) => slotsForBarber(d, b, date, duration, now).find((s) => s.time === time && s.available)) ?? null
+/**
+ * Can this barber take [time, time + duration) on that date? Used by online
+ * booking and by the dashboard (staff may book at any free time inside the
+ * working hours, also today without notice).
+ */
+export function checkTime(d: DemoData, barberId: string, date: Date, time: string, duration: number, now = new Date(), opts: { ignoreId?: string; staff?: boolean } = {}): 'ok' | 'outside_hours' | 'slot_taken' | 'too_soon' {
+  const b = activeBarbers(d).find((x) => x.id === barberId)
+  if (!b || !/^\d{2}:\d{2}$/.test(time)) return 'outside_hours'
+  const m = toMin(time)
+  if (!fits(workWindows(b, date), m, duration)) return 'outside_hours'
+  const start = at(date, time)
+  if (!opts.staff && start.getTime() < now.getTime() + LEAD_MINUTES * 60_000) return 'too_soon'
+  if (busy(d, b.id, start, duration, opts.ignoreId)) return 'slot_taken'
+  return 'ok'
 }
 
-/** Earliest free slot from now (any barber, 45 min), for the homepage. */
+/** Earliest free start (any barber, 30 min) from now, for the homepage. */
 export function nextFreeChair(now = new Date()) {
   const d = readDb()
   for (let i = 0; i < 8; i++) {
     const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
-    const slot = getSlots(d, 'any', date, 45, now).find((s) => s.available)
-    if (slot) return { offset: i, date, time: slot.time }
+    const times = activeBarbers(d)
+      .flatMap((b) => slotsForBarber(d, b, date, 30, now))
+      .filter((s) => s.available)
+      .map((s) => s.time)
+      .sort()
+    if (times.length) return { offset: i, date, time: times[0] }
   }
   return null
 }
 
-export interface BookingRequest {
-  barberId: string // a barber id or 'any'
-  serviceId: string
-  date: string // yyyy-mm-dd
-  time: string // HH:MM
-  note: string
+/* ———————————————————————— customers ———————————————————————— */
+
+export const phoneDigits = (p: string) => {
+  let x = p.replace(/\D/g, '')
+  if (x.startsWith('00')) x = x.slice(2)
+  return x
+}
+/** Same phone, written with or without the country code / leading zero. */
+export function samePhone(a: string, b: string) {
+  const x = phoneDigits(a).replace(/^0+/, '')
+  const y = phoneDigits(b).replace(/^0+/, '')
+  if (x.length < 6 || y.length < 6) return false
+  return x === y || (x.length > y.length ? x.endsWith(y) : y.endsWith(x))
 }
 
-export type BookingError = 'not_signed_in' | 'not_customer' | 'unverified' | 'invalid' | 'outside_window' | 'slot_taken'
-export type BookingResult = { ok: true; appointment: Appointment } | { ok: false; error: BookingError }
+export const NAME_MAX = 40
+export type DetailsField = 'firstName' | 'lastName' | 'phone'
+export interface CustomerDetails {
+  firstName: string
+  lastName: string
+  phone: string
+}
+export function validateDetails(c: CustomerDetails): Partial<Record<DetailsField, 'required' | 'invalid'>> {
+  const out: Partial<Record<DetailsField, 'required' | 'invalid'>> = {}
+  const name = (v: string) => /^[\p{L}][\p{L}\p{M}' .-]*$/u.test(v.trim()) && v.trim().length <= NAME_MAX
+  if (!c.firstName.trim()) out.firstName = 'required'
+  else if (!name(c.firstName)) out.firstName = 'invalid'
+  if (!c.lastName.trim()) out.lastName = 'required'
+  else if (!name(c.lastName)) out.lastName = 'invalid'
+  if (!c.phone.trim()) out.phone = 'required'
+  else if (!isPhone(c.phone)) out.phone = 'invalid'
+  return out
+}
 
-export function createBooking(session: AuthSession | null, req: BookingRequest, now = new Date()): BookingResult {
-  if (!session) return { ok: false, error: 'not_signed_in' }
-  // only customer accounts book through the website
-  if (session.role !== 'customer' || !session.clientId) return { ok: false, error: 'not_customer' }
+/** The same person: same phone and the same first and last name (a shared family phone keeps separate records). */
+export function findOrCreateClient(d: DemoData, c: CustomerDetails, stamp: string): Client {
+  const norm = (v: string) => v.trim().toLocaleLowerCase()
+  const found = d.clients.find((x) => samePhone(x.phone, c.phone) && norm(x.firstName) === norm(c.firstName) && norm(x.lastName) === norm(c.lastName))
+  if (found) return found
+  const client: Client = { id: shortId('cl-', 8).toLowerCase(), firstName: c.firstName.trim(), lastName: c.lastName.trim(), phone: c.phone.trim(), since: stamp, notes: '' }
+  d.clients.push(client)
+  return client
+}
+
+export const clientName = (c: Pick<Client, 'firstName' | 'lastName'> | undefined) => (c ? `${c.firstName} ${c.lastName}`.trim() : '')
+
+/* ———————————————————————— online booking ———————————————————————— */
+
+export interface BookingRequest extends CustomerDetails {
+  serviceIds: string[]
+  barberId: string
+  date: string // yyyy-mm-dd
+  time: string // HH:MM
+  note?: string
+}
+
+export type BookingError = 'invalid_details' | 'no_services' | 'service_unavailable' | 'invalid' | 'outside_window' | 'too_soon' | 'slot_taken'
+export type BookingResult = { ok: true; appointment: Appointment; manageCode: string } | { ok: false; error: BookingError }
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+function randomCode(len: number) {
+  const buf = new Uint32Array(len)
+  crypto.getRandomValues(buf)
+  return Array.from(buf, (n) => CODE_CHARS[n % CODE_CHARS.length]).join('')
+}
+export const normRef = (ref: string) => ref.trim().toUpperCase().replace(/\s+/g, '')
+export const manageHash = (ref: string, code: string) => sha256(`yb-manage:${normRef(ref)}:${code.trim().toUpperCase()}`)
+
+function newRef(d: DemoData) {
+  let ref = `YB-${randomCode(8)}`
+  while (d.appointments.some((a) => a.ref === ref)) ref = `YB-${randomCode(8)}`
+  return ref
+}
+
+/** Book online. Re-checks everything inside the locked write. */
+export function createBooking(req: BookingRequest, now = new Date()): Promise<BookingResult> {
+  return withBookingLock(() => createBookingNow(req, now))
+}
+
+function createBookingNow(req: BookingRequest, now: Date): BookingResult {
+  if (Object.keys(validateDetails(req)).length) return { ok: false, error: 'invalid_details' }
+  if (!req.serviceIds.length) return { ok: false, error: 'no_services' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(req.date) || !/^\d{2}:\d{2}$/.test(req.time)) return { ok: false, error: 'invalid' }
 
   return updateDb<BookingResult>((d) => {
-    const service = activeServices(d).find((s) => s.id === req.serviceId)
-    const client = d.clients.find((c) => c.id === session.clientId)
-    if (!service || !client) return { ok: false, error: 'invalid' }
-    // only customers with a verified email address can book
-    if (!d.accounts.find((a) => a.id === session.accountId)?.emailVerifiedAt) return { ok: false, error: 'unverified' }
+    const sum = totals(d, req.serviceIds)
+    if (sum.unbookable.length || sum.items.length !== new Set(req.serviceIds).size) return { ok: false, error: 'service_unavailable' }
+    if (!activeBarbers(d).some((b) => b.id === req.barberId)) return { ok: false, error: 'invalid' }
+    if (!bookingDays(d, now).map(toKey).includes(req.date)) return { ok: false, error: 'outside_window' }
     const date = fromKey(req.date)
-    const days = bookingDays(d, now).map(toKey)
-    if (!days.includes(req.date)) return { ok: false, error: 'outside_window' }
+    const verdict = checkTime(d, req.barberId, date, req.time, sum.duration, now)
+    if (verdict === 'outside_hours') return { ok: false, error: 'invalid' }
+    if (verdict !== 'ok') return { ok: false, error: verdict }
 
-    const barber =
-      req.barberId === 'any'
-        ? firstFreeBarber(d, date, req.time, service.duration, now)
-        : (activeBarbers(d).find((b) => b.id === req.barberId) ?? null)
-    if (!barber) return { ok: false, error: req.barberId === 'any' ? 'slot_taken' : 'invalid' }
-    const slot = slotsForBarber(d, barber, date, service.duration, now).find((s) => s.time === req.time)
-    if (!slot) return { ok: false, error: 'invalid' }
-    if (!slot.available) return { ok: false, error: 'slot_taken' }
-
-    let ref = shortId('NB-')
-    while (d.appointments.some((a) => a.ref === ref)) ref = shortId('NB-')
     const stamp = now.toISOString()
+    const client = findOrCreateClient(d, req, stamp)
+    const ref = newRef(d)
+    const code = randomCode(6)
     const appointment: Appointment = {
       id: `ab-${ref.slice(3).toLowerCase()}`,
       ref,
       clientId: client.id,
-      barberId: barber.id,
-      serviceId: service.id,
+      barberId: req.barberId,
+      items: sum.items,
       start: at(date, req.time).toISOString(),
-      duration: service.duration,
-      price: service.price,
+      duration: sum.duration,
+      price: sum.price,
       status: 'booked',
       source: 'online',
-      ...(req.note.trim() ? { note: req.note.trim().slice(0, 400) } : {}),
+      ...(req.note?.trim() ? { note: req.note.trim().slice(0, 300) } : {}),
+      manageHash: manageHash(ref, code),
       createdAt: stamp,
       updatedAt: stamp,
     }
     d.appointments.push(appointment)
     d.appointments.sort((a, b) => a.start.localeCompare(b.start))
-    if (!client.preferredBarber) client.preferredBarber = barber.id
-    d.audit.unshift({ id: shortId('l-'), at: stamp, actor: session.name, role: 'customer', action: 'booking.create', target: `${ref} · ${barber.name}` })
-    return { ok: true, appointment }
+    d.audit.unshift({ id: shortId('l-'), at: stamp, actor: clientName(client), role: 'customer', action: 'booking.create', target: `${ref} · ${d.barbers.find((b) => b.id === req.barberId)?.name}` })
+    return { ok: true, appointment, manageCode: code }
   })
 }
 
-/** Whether a customer may still cancel online (else: call the shop). */
+/* ———————————————————————— manage a booking (no account) ———————————————————————— */
+
+/** Proof that the visitor owns the booking: the phone number used, or the private manage code. */
+export type Proof = { phone: string } | { code: string }
+
+/** What a customer may see of their booking — nothing about other people. */
+export interface CustomerView {
+  ref: string
+  status: AppointmentStatus
+  start: string
+  duration: number
+  price: number
+  items: AppointmentItem[]
+  barberId: string
+  barberName: string
+  firstName: string
+  lastName: string
+  canCancel: boolean
+  cancelledBy?: 'customer' | 'owner' | 'barber'
+}
+
+function verify(d: DemoData, ref: string, proof: Proof): Appointment | null {
+  const a = d.appointments.find((x) => x.ref === normRef(ref))
+  if (!a) return null
+  if ('code' in proof) return a.manageHash && a.manageHash === manageHash(a.ref, proof.code) ? a : null
+  const c = d.clients.find((x) => x.id === a.clientId)
+  return c && proof.phone.trim() && samePhone(c.phone, proof.phone) ? a : null
+}
+
 export function customerCanCancel(a: Appointment, d: DemoData, now = new Date()) {
   if (!CUSTOMER_CANCELLABLE.includes(a.status)) return false
-  return new Date(a.start).getTime() - now.getTime() >= d.settings.cancellationHours * 3_600_000
+  const start = new Date(a.start).getTime()
+  return start > now.getTime() && start - now.getTime() >= d.settings.cancellationHours * 3_600_000
 }
 
-export type CancelResult = { ok: true } | { ok: false; error: 'not_signed_in' | 'forbidden' | 'too_late' }
-
-export function cancelBooking(session: AuthSession | null, id: string, now = new Date()): CancelResult {
-  if (!session || session.role !== 'customer') return { ok: false, error: session ? 'forbidden' : 'not_signed_in' }
-  return updateDb<CancelResult>((d) => {
-    const a = d.appointments.find((x) => x.id === id)
-    // a customer can only ever touch their own appointments
-    if (!a || a.clientId !== session.clientId) return { ok: false, error: 'forbidden' }
-    if (!customerCanCancel(a, d, now)) return { ok: false, error: 'too_late' }
-    a.status = 'cancelled'
-    a.cancelledBy = 'customer'
-    a.updatedAt = now.toISOString()
-    d.audit.unshift({ id: shortId('l-'), at: now.toISOString(), actor: session.name, role: 'customer', action: 'booking.cancel', target: a.ref ?? a.id })
-    return { ok: true }
-  })
+function view(d: DemoData, a: Appointment, now: Date): CustomerView {
+  const c = d.clients.find((x) => x.id === a.clientId)
+  return {
+    ref: a.ref,
+    status: a.status,
+    start: a.start,
+    duration: a.duration,
+    price: a.price,
+    items: a.items,
+    barberId: a.barberId,
+    barberName: d.barbers.find((b) => b.id === a.barberId)?.name ?? '',
+    firstName: c?.firstName ?? '',
+    lastName: c?.lastName ?? '',
+    canCancel: customerCanCancel(a, d, now),
+    ...(a.cancelled ? { cancelledBy: a.cancelled.by } : {}),
+  }
 }
 
-/** A customer's own appointments only, newest first. */
-export function customerAppointments(d: DemoData, session: AuthSession | null) {
-  if (!session || session.role !== 'customer' || !session.clientId) return []
-  return d.appointments.filter((a) => a.clientId === session.clientId).sort((a, b) => b.start.localeCompare(a.start))
+/** Same answer for an unknown reference and a wrong phone/code, so references cannot be probed. */
+export function findBooking(ref: string, proof: Proof, now = new Date()): CustomerView | null {
+  const d = readDb()
+  const a = verify(d, ref, proof)
+  return a ? view(d, a, now) : null
+}
+
+export type CancelResult = { ok: true; view: CustomerView } | { ok: false; error: 'not_found' | 'too_late' | 'already_cancelled' }
+
+/** The customer cancels their own booking. The whole reserved time becomes free again immediately. */
+export function cancelByCustomer(ref: string, proof: Proof, now = new Date()): Promise<CancelResult> {
+  return withBookingLock(() =>
+    updateDb<CancelResult>((d) => {
+      const a = verify(d, ref, proof)
+      if (!a) return { ok: false, error: 'not_found' }
+      if (a.status === 'cancelled') return { ok: false, error: 'already_cancelled' }
+      if (!customerCanCancel(a, d, now)) return { ok: false, error: 'too_late' }
+      const c = d.clients.find((x) => x.id === a.clientId)
+      const stamp = now.toISOString()
+      a.status = 'cancelled'
+      a.cancelled = { by: 'customer', name: clientName(c), at: stamp }
+      a.updatedAt = stamp
+      d.audit.unshift({ id: shortId('l-'), at: stamp, actor: clientName(c), role: 'customer', action: 'booking.cancel', target: a.ref })
+      return { ok: true, view: view(d, a, now) }
+    }),
+  )
+}
+
+/* ———————————————————————— bookings remembered on this device ———————————————————————— */
+
+const MINE = 'yb.my-bookings'
+export interface MyBooking {
+  ref: string
+  code: string
+  start: string
+}
+export function myBookings(): MyBooking[] {
+  try {
+    const list = JSON.parse(window.localStorage.getItem(MINE) ?? '[]') as MyBooking[]
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+export function rememberBooking(b: MyBooking) {
+  try {
+    const list = [b, ...myBookings().filter((x) => x.ref !== b.ref)].slice(0, 10)
+    window.localStorage.setItem(MINE, JSON.stringify(list))
+  } catch {
+    /* storage blocked: the customer still has the reference and code on screen */
+  }
+}
+export function forgetBooking(ref: string) {
+  try {
+    window.localStorage.setItem(MINE, JSON.stringify(myBookings().filter((x) => x.ref !== ref)))
+  } catch {
+    /* ignore */
+  }
 }

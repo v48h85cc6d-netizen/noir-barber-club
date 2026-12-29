@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { Img } from '../components/Img'
 import type { AppointmentStatus } from './data/types'
+import type { Refusal, Result } from './data/store'
 import { useAdminT } from './i18n'
 
 export const ease = [0.16, 1, 0.3, 1] as const
@@ -57,18 +58,12 @@ export function Card({ title, aside, children, className = '', pad = true }: { t
   )
 }
 
-export function Kpi({ label, value, delta, hint, accent }: { label: string; value: ReactNode; delta?: number | null; hint?: string; accent?: boolean }) {
-  const { t, fmt } = useAdminT()
+export function Kpi({ label, value, hint, accent }: { label: string; value: ReactNode; hint?: string; accent?: boolean }) {
   return (
     <Card className="relative overflow-hidden">
       {accent && <span aria-hidden className="absolute inset-x-6 top-0 h-[2px] rounded-full bg-[linear-gradient(90deg,transparent,#d2b07a,transparent)]" />}
       <div className="label text-paper/50">{label}</div>
-      <div className="mt-3 text-[clamp(1.8rem,2.6vw,2.4rem)] font-semibold leading-none tracking-[-0.03em] tabular-nums [font-stretch:118%]">{value}</div>
-      {delta !== undefined && delta !== null && (
-        <div className={`mt-3 text-xs ${delta >= 0 ? 'text-[#1f7a4d]' : 'text-[#a8364f]'}`}>
-          {delta >= 0 ? '▲' : '▼'} {t.common.vsPrev(`${fmt.number(Math.abs(delta), { maximumFractionDigits: 0 })}%`)}
-        </div>
-      )}
+      <div className="mt-3 break-words text-[clamp(1.6rem,2.4vw,2.2rem)] font-semibold leading-none tracking-[-0.03em] tabular-nums [font-stretch:118%]">{value}</div>
       {hint && <div className="mt-3 text-xs text-paper/45">{hint}</div>}
     </Card>
   )
@@ -325,19 +320,25 @@ export const useToast = () => useContext(ToastCtx)
 export function useAct() {
   const toast = useToast()
   const { t } = useAdminT()
-  const details = {
-    not_yours: t.common.notYours,
-    not_in_workflow: t.common.notInWorkflow,
-    cancel_after_start: t.common.cancelAfterStart,
-    not_started: t.common.notStarted,
-    not_today: t.common.notToday,
-    not_found: t.common.notFound,
-    no_profile: t.common.noProfile,
-  } as const
-  return (r: { ok: true } | { ok: false; reason: 'forbidden' | 'invalid' | 'taken'; detail?: keyof typeof details }, okText?: string) => {
-    if (r.ok) toast(okText ?? t.common.savedDemo)
+  const c = t.common
+  const details: Record<Refusal, string> = {
+    not_yours: c.notYours,
+    not_in_workflow: c.notInWorkflow,
+    cancel_after_start: c.cancelAfterStart,
+    not_started: c.notStarted,
+    not_today: c.notToday,
+    not_found: c.notFound,
+    no_profile: c.noProfile,
+    slot_taken: c.slotTaken,
+    outside_hours: c.outsideHours,
+    no_services: c.noServices,
+    details: c.details,
+    not_completed: c.notCompleted,
+  }
+  return (r: Result, okText?: string) => {
+    if (r.ok) toast(okText ?? c.savedDemo)
     // the specific reason when there is one; the generic role message only for real role refusals
-    else toast(r.detail ? details[r.detail] : r.reason === 'forbidden' ? t.common.forbidden : r.reason === 'taken' ? t.common.taken : t.common.invalid, 'error')
+    else toast(r.detail ? details[r.detail] : r.reason === 'forbidden' ? c.forbidden : c.invalid, 'error')
     return r.ok
   }
 }

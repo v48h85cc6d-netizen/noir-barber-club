@@ -1,12 +1,13 @@
 /**
- * All business details live here. They are placeholders for the first
- * milestone — swap in the real address, phone, hours and socials.
+ * All business details live here. The address, phone, email, rating and
+ * socials are PLACEHOLDERS carried over from the template — replace them with
+ * Yusuf Barber's real details before going live.
  */
 export const site = {
-  name: 'NOIR Barber Club',
-  short: 'NOIR',
+  name: 'Yusuf Barber',
+  short: 'YUSUF',
   established: 2016,
-  currency: '€',
+  currency: 'MKD',
   /**
    * While true, the site shows small "sample" labels on ratings and reviews
    * and a demo-content note in the footer. Set to false once every value in
@@ -32,15 +33,15 @@ export const site = {
   ],
 } as const
 
-/** 0 = Sunday … 6 = Saturday. `null` = closed. Times are 24h "HH:MM". */
+/** Shop hours. 0 = Sunday … 6 = Saturday. `null` = closed. Times are 24h "HH:MM". */
 export const hours: Record<number, { open: string; close: string } | null> = {
-  0: { open: '11:00', close: '17:00' },
-  1: null,
-  2: { open: '10:00', close: '20:00' },
-  3: { open: '10:00', close: '20:00' },
-  4: { open: '10:00', close: '21:00' },
-  5: { open: '10:00', close: '20:00' },
-  6: { open: '09:00', close: '18:00' },
+  0: null,
+  1: { open: '09:00', close: '20:00' },
+  2: { open: '09:00', close: '20:00' },
+  3: { open: '09:00', close: '20:00' },
+  4: { open: '09:00', close: '20:00' },
+  5: { open: '09:00', close: '20:00' },
+  6: { open: '09:00', close: '20:00' },
 }
 
 /** Section anchors in nav order; labels come from the dictionaries (nav.links). */
@@ -49,9 +50,9 @@ export const navLinks = [
   { key: 'barbers', href: '#barbers' },
   { key: 'services', href: '#services' },
   { key: 'gallery', href: '#gallery' },
-  { key: 'membership', href: '#membership' },
-  { key: 'giftCards', href: '#gift-cards' },
+  { key: 'reviews', href: '#reviews' },
   { key: 'visit', href: '#visit' },
 ] as const
 
-export const formatPrice = (n: number) => `${site.currency}${n}`
+/** Prices are whole Macedonian denars. Pass the active language's number formatter for thousands separators. */
+export const formatPrice = (n: number, num: (n: number) => string = String) => `${num(n)} ${site.currency}`

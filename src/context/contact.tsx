@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { scrollToId } from '../lib/scroll'
 
 /** Subject ids; labels come from the dictionaries (contact.subjects). */
-export const SUBJECTS = ['general', 'membership', 'gift', 'events', 'press'] as const
+export const SUBJECTS = ['general', 'booking', 'events', 'press'] as const
 export type Subject = (typeof SUBJECTS)[number]
 
 interface Prefill {

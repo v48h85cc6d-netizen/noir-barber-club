@@ -15,8 +15,8 @@ interface Props {
   title?: string
 }
 
-/** The NØIR wordmark, traced from the brand logo. Inherits text color. */
-export function Wordmark({ className, title = 'NOIR' }: Props) {
+/** The YUSUF wordmark (same heavy, wide style as the original lockup). Inherits text color. */
+export function Wordmark({ className, title = 'YUSUF' }: Props) {
   return (
     <svg viewBox={MARK.viewBox} className={className} role="img" aria-label={title} fill="currentColor">
       <path d={MARK.d} fillRule="evenodd" />
@@ -36,7 +36,7 @@ export function Tagline({ className }: Props) {
 /** Full lockup: wordmark above the tagline, matching the logo proportions. */
 export function Lockup({ className }: Props) {
   return (
-    <div className={className} role="img" aria-label="NOIR Barber Shop">
+    <div className={className} role="img" aria-label="Yusuf Barber">
       <Wordmark className="block h-auto w-full" />
       <Tagline className="mt-[7.5%] block h-auto w-[95.4%]" />
     </div>

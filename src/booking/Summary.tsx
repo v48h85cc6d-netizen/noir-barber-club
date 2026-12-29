@@ -3,23 +3,26 @@ import { endTime, fromKey } from '../lib/schedule'
 import { useI18n } from '../i18n'
 import { useCatalog } from './catalog'
 
+/** The current choices, resolved to names, totals and formatted labels in the active language. */
 export function useSelection() {
   const { state } = useBooking()
   const { t, fmt } = useI18n()
   const { services, barbers, db } = useCatalog()
-  const service = services.find((s) => s.id === state.serviceId) ?? null
-  // after booking, show the barber who actually got the appointment
-  const barberId = state.booked?.barberId ?? state.barberId
-  const barber = barbers.find((b) => b.id === barberId) ?? db.barbers.find((b) => b.id === barberId) ?? null
+  const picked = services.filter((s) => state.serviceIds.includes(s.id))
+  const price = picked.reduce((a, s) => a + s.price, 0)
+  const duration = picked.reduce((a, s) => a + (s.duration ?? 0), 0)
+  const barber = barbers.find((b) => b.id === state.barberId) ?? db.barbers.find((b) => b.id === state.barberId) ?? null
   const date = state.date ? fromKey(state.date) : null
   return {
-    service,
+    picked,
+    price,
+    duration,
     barber,
-    barberLabel: barberId === 'any' ? t.panel.anyAvailable : (barber?.name ?? null),
-    serviceName: service ? t.services.items[service.id].name : null,
+    serviceNames: picked.map((s) => t.services.items[s.id].name),
+    customerName: `${state.firstName.trim()} ${state.lastName.trim()}`.trim(),
     date,
-    dateLabel: date ? fmt.date(date, { weekday: 'short', day: 'numeric', month: 'long' }) : null,
-    timeLabel: state.time && service ? `${state.time} – ${endTime(state.time, service.duration)}` : null,
+    dateLabel: date ? fmt.date(date, { weekday: 'long', day: 'numeric', month: 'long' }) : null,
+    timeLabel: state.time && duration ? `${state.time} – ${endTime(state.time, duration)}` : null,
   }
 }
 
@@ -40,12 +43,7 @@ export function SummaryRow({ label, value, step, onEdit, tone = 'dark' }: RowPro
       <span className="flex min-w-0 items-baseline gap-3 text-right">
         <span className={`min-w-0 break-words ${value ? '' : muted}`}>{value ?? '—'}</span>
         {onEdit && value && (
-          <button
-            type="button"
-            onClick={() => onEdit(step)}
-            className={`text-xs underline underline-offset-4 ${muted} hover:opacity-100`}
-            aria-label={t.panel.editAria(label.toLowerCase())}
-          >
+          <button type="button" onClick={() => onEdit(step)} className={`text-xs underline underline-offset-4 ${muted} hover:opacity-100`} aria-label={t.panel.editAria(label)}>
             {t.panel.edit}
           </button>
         )}

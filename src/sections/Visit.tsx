@@ -195,7 +195,7 @@ function StreetMap({ transit }: { transit: string }) {
         <circle r="9" fill="currentColor" />
       </g>
       <text x="492" y="290" fill="currentColor" fontFamily="JetBrains Mono, monospace" fontSize="13" letterSpacing="1">
-        NOIR · {site.address.street.toUpperCase()}
+        {site.short} · {site.address.street.toUpperCase()}
       </text>
     </svg>
   )

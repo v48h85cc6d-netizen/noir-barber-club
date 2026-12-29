@@ -1,21 +1,21 @@
 /**
  * DEMO DATABASE — browser localStorage only.
  *
- * One JSON document holds the whole demo (accounts, barbers, clients,
- * appointments, …) so the public website, the customer area and the staff
- * Command Center all read and write the same data in this browser. Nothing
- * leaves the device and nothing is shared between browsers or people.
+ * One JSON document holds the whole demo (staff logins, barbers, customers,
+ * appointments, payments, …) so the public website and both dashboards read
+ * and write the same data in this browser. Nothing leaves the device and
+ * nothing is shared between browsers or people. THIS IS NOT PERMANENT STORAGE.
  *
- * Swap point for the real backend: replace readDb/updateDb with calls to the
- * API / database (see docs/command-center-architecture.md). Screens use the
- * services in auth.ts and bookings.ts, never localStorage directly.
+ * Swap point for Phase 2 (Supabase): replace readDb/updateDb with calls to
+ * the database (see docs/PHASE2_SUPABASE.md). Screens use the services in
+ * auth.ts and bookings.ts and the dashboard store, never localStorage directly.
  */
 import { useSyncExternalStore } from 'react'
 import { createDemoData, DATA_VERSION } from '../admin/data/seed'
 import type { DemoData } from '../admin/data/types'
 
-const KEY = 'noir.demo.db'
-const EVENT = 'noir-demo-db'
+const KEY = 'yb.demo.db'
+const EVENT = 'yb-demo-db'
 
 let cache: DemoData | null = null
 /** used when localStorage is blocked (private mode etc.): data lasts for this tab only */
@@ -25,7 +25,7 @@ function storage(): Storage | null {
   if (memoryOnly) return null
   try {
     const s = window.localStorage
-    const probe = '__noir_probe__'
+    const probe = '__yb_probe__'
     s.setItem(probe, '1')
     s.removeItem(probe)
     return s
@@ -84,19 +84,33 @@ export function updateDb<T>(fn: (d: DemoData) => T): T {
   return out
 }
 
-/** Back to the original sample data and the two built-in logins. Signs everyone out. */
-export function resetDb() {
-  const fresh = createDemoData()
+/**
+ * Back to the original sample data (or, with empty, to no customers and no
+ * appointments) and the two built-in logins. Signs everyone out.
+ */
+export function resetDb(opts: { empty?: boolean; keepSession?: boolean } = {}) {
+  const fresh = createDemoData(new Date(), { empty: opts.empty })
   cache = fresh
   persist(fresh)
   try {
-    window.localStorage.removeItem('noir.demo.session')
-    window.localStorage.removeItem('noir.demo.pending')
-    window.sessionStorage.removeItem('noir.booking.draft')
+    if (!opts.keepSession) window.localStorage.removeItem('yb.demo.session')
+    window.localStorage.removeItem('yb.my-bookings')
   } catch {
     /* ignore */
   }
   window.dispatchEvent(new Event(EVENT))
+}
+
+/**
+ * Runs fn while holding a lock shared by every tab of this site (Web Locks
+ * API), so two simultaneous booking attempts are handled one after the other
+ * and the second one sees the first one's appointment. Phase 2: the database
+ * exclusion constraint gives the same guarantee across all devices.
+ */
+export async function withBookingLock<T>(fn: () => T): Promise<T> {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks
+  if (locks?.request) return locks.request('yb-booking', () => fn()) as Promise<T>
+  return fn()
 }
 
 export function subscribeDb(cb: () => void) {
@@ -126,7 +140,7 @@ export const isMemoryOnly = () => {
   return memoryOnly
 }
 
-/** Short random id / reference, e.g. "NB-7K3QXM". */
+/** Short random id / reference, e.g. "YB-7K3QXM2P". */
 export function shortId(prefix: string, len = 6) {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
   const buf = new Uint32Array(len)

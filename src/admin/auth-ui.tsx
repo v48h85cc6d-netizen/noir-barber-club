@@ -7,8 +7,8 @@ import { LanguageSegmented } from '../components/LanguageSwitcher'
 import { ease, inputCls } from './ui'
 
 /**
- * Shared layout for every sign-in / sign-up screen (staff and customers):
- * the NOIR brand photo on large screens, a frosted glass card for the form.
+ * Shared layout for the staff sign-in screens: the brand photo on large
+ * screens, a frosted glass card for the form.
  */
 export function AuthLayout({
   eyebrow,

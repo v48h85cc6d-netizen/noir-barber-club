@@ -1,36 +1,27 @@
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react'
-import { hashPassword, isEmail, isPhone, MIN_PASSWORD, normEmail } from '../../demo/auth'
-import { readDb, resetDb, shortId, updateDb, useDb } from '../../demo/db'
-import type {
-  Appointment,
-  AppointmentStatus,
-  BarberId,
-  BarberRecord,
-  Client,
-  DemoData,
-  Hours,
-  MembershipStatus,
-  PayMethod,
-  Role,
-  ServiceRecord,
-  Settings,
-} from './types'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { readDb, resetDb, shortId, updateDb, useDb, withBookingLock } from '../../demo/db'
+import { at, checkTime, clientName, findOrCreateClient, fromKey, toMin, totals, validateDetails, type CustomerDetails } from '../../demo/bookings'
+import { isPhone } from '../../demo/auth'
+import type { Appointment, AppointmentStatus, BarberId, BarberRecord, Block, BookingSource, DemoData, Hours, Role, ServiceRecord, Settings } from './types'
 
 /**
  * DEMO STORE — reads and writes the shared demo database (localStorage, see
  * src/demo/db.ts), so customer bookings from the website appear here and
- * changes survive a reload. Every action re-checks the role, mirroring the
- * row-level security the real database will enforce (see supabase/).
+ * changes survive a reload in this browser. Every action re-checks the role
+ * against the stored account, mirroring the row-level security Phase 2 will
+ * enforce in Supabase (docs/phase2-schema.sql). Hiding buttons is never the
+ * only protection.
  */
 export interface Session {
   mode: 'demo'
   userId: string
   name: string
   role: Role
-  barberId?: BarberId
+  barberId: BarberId
 }
 
-export type Result = { ok: true } | { ok: false; reason: 'forbidden' | 'invalid' | 'taken'; detail?: StatusRefusal | 'not_found' | 'no_profile' }
+export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed'
+export type Result = { ok: true } | { ok: false; reason: 'forbidden' | 'invalid'; detail?: Refusal }
 
 /** Status changes a barber may make on their own appointments (the workflow). */
 export const BARBER_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
@@ -47,14 +38,13 @@ export const BARBER_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> 
 export type StatusRefusal = 'not_yours' | 'not_in_workflow' | 'cancel_after_start' | 'not_started' | 'not_today'
 
 /**
- * The single source of truth for a BARBER changing an appointment's status
- * (mirrored by the database guard in supabase/migrations/*_barber_status_rules.sql):
+ * The single source of truth for a BARBER changing an appointment's status:
  *  - only appointments assigned to the barber
  *  - only moves in BARBER_TRANSITIONS
  *  - cancelled: only before the booked start time
  *  - arrived / in the chair: on the day of the appointment
  *  - no-show, or completed WITHOUT having started: only after the booked start time
- *  - in the chair → completed: always — the service is under way, even if it started early
+ *  - in the chair → completed: always
  * Returns null when allowed.
  */
 export function barberStatusCheck(a: Appointment, to: AppointmentStatus, barberId: BarberId | undefined, now = new Date()): StatusRefusal | null {
@@ -69,33 +59,40 @@ export function barberStatusCheck(a: Appointment, to: AppointmentStatus, barberI
   return null
 }
 
+/** The acting account, re-read from the data on every call (never trusted from the screen). */
+function actor(data: DemoData, session: Pick<Session, 'userId' | 'role'>) {
+  const account = data.accounts.find((x) => x.id === session.userId)
+  if (!account || !account.active || account.role !== session.role) return null
+  const profile = data.barbers.find((b) => b.id === account.barberId && b.active)
+  return { account, profile }
+}
+
 /**
- * Authorization for ANY appointment status change, shared by every account
- * (no individual barber is special-cased). The acting barber is resolved from
- * the data on every call: session → account → linked barber profile; the
- * appointment must be assigned to that profile. Owners may change anything.
- * Mirrors the database guard (guard_appointment_update + RLS appts_barber_update).
+ * Authorization for ANY appointment status change. Yusuf (owner) may change
+ * every appointment of both barbers; Besir only his own, following the
+ * workflow rules above.
  */
-export function authorizeStatusChange(
-  data: DemoData,
-  session: Pick<Session, 'userId' | 'role'>,
-  appointmentId: string,
-  to: AppointmentStatus,
-  now = new Date(),
-): Result {
+export function authorizeStatusChange(data: DemoData, session: Pick<Session, 'userId' | 'role'>, appointmentId: string, to: AppointmentStatus, now = new Date()): Result {
   const a = data.appointments.find((x) => x.id === appointmentId)
   if (!a) return { ok: false, reason: 'invalid', detail: 'not_found' }
-  const account = data.accounts.find((x) => x.id === session.userId)
-  // the account must still exist, be active and carry the role the session claims
-  if (!account || !account.active || account.role !== session.role) return { ok: false, reason: 'forbidden' }
-  if (account.role === 'owner') return { ok: true }
-  if (account.role !== 'barber') return { ok: false, reason: 'forbidden' }
-  // the barber profile linked to THIS account (not a name, not a fixed id)
-  const profile = account.barberId ? data.barbers.find((b) => b.id === account.barberId && b.active) : undefined
-  if (!profile) return { ok: false, reason: 'forbidden', detail: 'no_profile' }
+  const who = actor(data, session)
+  if (!who) return { ok: false, reason: 'forbidden' }
+  if (who.account.role === 'owner') return { ok: true }
+  if (!who.profile) return { ok: false, reason: 'forbidden', detail: 'no_profile' }
   if (a.status === to) return { ok: true }
-  const refusal = barberStatusCheck(a, to, profile.id, now)
+  const refusal = barberStatusCheck(a, to, who.profile.id, now)
   return refusal ? { ok: false, reason: refusal === 'not_yours' ? 'forbidden' : 'invalid', detail: refusal } : { ok: true }
+}
+
+/** Who may record the cash for an appointment: the owner for both barbers, a barber for his own. */
+export function authorizePayment(data: DemoData, session: Pick<Session, 'userId' | 'role'>, appointmentId: string): Result {
+  const a = data.appointments.find((x) => x.id === appointmentId)
+  if (!a) return { ok: false, reason: 'invalid', detail: 'not_found' }
+  const who = actor(data, session)
+  if (!who) return { ok: false, reason: 'forbidden' }
+  if (who.account.role !== 'owner' && (!who.profile || a.barberId !== who.profile.id)) return { ok: false, reason: 'forbidden', detail: 'not_yours' }
+  if (a.status !== 'completed') return { ok: false, reason: 'invalid', detail: 'not_completed' }
+  return { ok: true }
 }
 
 /** The moves a barber may make right now on an appointment of their own. */
@@ -103,291 +100,291 @@ export function barberOptions(a: Appointment, now = new Date()): AppointmentStat
   return BARBER_TRANSITIONS[a.status].filter((to) => barberStatusCheck(a, to, a.barberId, now) === null)
 }
 
-/** Fields a barber may edit on their own profile. */
+/**
+ * What a barber receives: his own appointments and their customers, his own
+ * profile, and the service list. No other barber's appointments, payments or
+ * revenue, no staff logins and no audit log — so the owner's and the total
+ * business figures cannot be computed on his screen at all.
+ */
+export function scopeForBarber(raw: DemoData, barberId: BarberId, userId: string): DemoData {
+  const mine = raw.appointments.filter((a) => a.barberId === barberId)
+  const clientIds = new Set(mine.map((a) => a.clientId))
+  return {
+    ...raw,
+    accounts: raw.accounts.filter((a) => a.id === userId),
+    barbers: raw.barbers.filter((b) => b.id === barberId),
+    appointments: mine,
+    clients: raw.clients.filter((c) => clientIds.has(c.id)),
+    audit: [],
+  }
+}
+
+/** Fields a barber may edit on his own profile. */
 export type ProfilePatch = Partial<Pick<BarberRecord, 'bio' | 'specialty' | 'instagram' | 'phone'>>
 /** Fields the owner may edit on a barber. */
-export type BarberPatch = Partial<Pick<BarberRecord, 'name' | 'phone' | 'email' | 'specialty' | 'bio' | 'years'>>
+export type BarberPatch = Partial<Pick<BarberRecord, 'name' | 'phone' | 'specialty' | 'bio' | 'years'>>
+
+export interface AppointmentInput {
+  /** an existing customer, or new details */
+  clientId?: string
+  customer?: CustomerDetails
+  barberId: BarberId
+  serviceIds: string[]
+  date: string
+  time: string
+  note?: string
+  source: BookingSource
+}
 
 interface Ctx {
   session: Session
   /** Data already scoped to what this role may see. */
   data: DemoData
   setStatus: (id: string, status: AppointmentStatus) => Result
-  reassign: (id: string, barberId: BarberId) => Result
-  recordPayment: (id: string, method: PayMethod) => Result
-  updateService: (id: ServiceRecord['id'], patch: Partial<Omit<ServiceRecord, 'id' | 'category'>>) => Result
-  setBarberActive: (id: BarberId, active: boolean) => Result
+  recordPayment: (id: string, amount: number) => Result
+  clearPayment: (id: string) => Result
+  createAppointment: (input: AppointmentInput) => Promise<Result & { id?: string }>
+  updateAppointment: (id: string, input: Omit<AppointmentInput, 'source' | 'customer' | 'clientId'>) => Promise<Result>
+  updateClient: (id: string, patch: { firstName: string; lastName: string; phone: string; notes: string }) => Result
+  updateService: (id: ServiceRecord['id'], patch: Partial<Pick<ServiceRecord, 'price' | 'duration' | 'active'>>) => Result
   setBarberHours: (id: BarberId, day: number, hours: Hours | null) => Result
-  addTimeOff: (id: BarberId, from: string, to: string, reason: string) => Result
+  addBreak: (id: BarberId, day: number, start: string, end: string) => Result
+  removeBreak: (id: BarberId, breakId: string) => Result
+  addBlock: (id: BarberId, block: Omit<Block, 'id'>) => Result
+  removeBlock: (id: BarberId, blockId: string) => Result
   updateProfile: (id: BarberId, patch: ProfilePatch) => Result
-  createBarber: (input: { name: string; email: string; phone: string; password: string }) => Result
-  /** Give an EXISTING barber profile its own login (owner only). */
-  createBarberLogin: (barberId: BarberId, email: string, password: string) => Result
   updateBarber: (id: BarberId, patch: BarberPatch) => Result
-  confirmGiftPayment: (ref: string) => Result
-  cancelGift: (ref: string) => Result
-  markGiftDelivered: (ref: string) => Result
-  redeemGift: (ref: string, amount: number) => Result
-  setMembershipStatus: (id: string, status: MembershipStatus) => Result
   updateSettings: (patch: Partial<Settings>) => Result
-  resetDemo: () => Result
+  resetDemo: (empty: boolean) => Result
 }
 
 const StoreContext = createContext<Ctx | null>(null)
 const forbidden: Result = { ok: false, reason: 'forbidden' }
 const invalid: Result = { ok: false, reason: 'invalid' }
-const taken: Result = { ok: false, reason: 'taken' }
 const ok: Result = { ok: true }
-
-/** What a barber may see of a client: no email, no marketing flags. */
-const limitClient = (c: Client): Client => ({ ...c, email: '', marketing: false })
+const isTime = (t: string) => /^\d{2}:\d{2}$/.test(t)
 
 export function DemoStoreProvider({ session, children }: { session: Session; children: ReactNode }) {
   const raw = useDb()
-  const isOwner = session.role === 'owner'
 
-  const mutate = useCallback(
-    (action: string, target: string, fn: (d: DemoData) => void) => {
-      updateDb((next) => {
-        fn(next)
-        next.audit.unshift({ id: shortId('l-'), at: new Date().toISOString(), actor: session.name, role: session.role, action, target })
-      })
-    },
-    [session],
-  )
+  const data = useMemo<DemoData>(() => (session.role === 'owner' ? raw : scopeForBarber(raw, session.barberId, session.userId)), [raw, session])
 
-  const data = useMemo<DemoData>(() => {
-    if (isOwner) return raw
-    const mine = raw.appointments.filter((a) => a.barberId === session.barberId)
-    const clientIds = new Set(mine.map((a) => a.clientId))
-    return {
-      ...raw,
-      accounts: [],
-      staff: raw.staff.filter((s) => s.id === session.userId),
-      barbers: raw.barbers.filter((b) => b.id === session.barberId),
-      appointments: mine,
-      clients: raw.clients.filter((c) => clientIds.has(c.id)).map(limitClient),
-      giftCards: [],
-      memberships: [],
-      audit: [],
-    }
-  }, [raw, isOwner, session])
+  /** Role checked against the latest stored account on every call. */
+  const role = (): Role | null => actor(readDb(), session)?.account.role ?? null
+  const isOwner = () => role() === 'owner'
+  const own = (barberId: BarberId) => {
+    const r = role()
+    return r === 'owner' || (r === 'barber' && barberId === session.barberId)
+  }
 
-  const own = (barberId: BarberId) => isOwner || barberId === session.barberId
+  const audit = (d: DemoData, action: string, target: string) => d.audit.unshift({ id: shortId('l-'), at: new Date().toISOString(), actor: session.name, role: session.role, action, target })
+  const mutate = (action: string, target: string, fn: (d: DemoData) => void) =>
+    updateDb((next) => {
+      fn(next)
+      audit(next, action, target)
+    })
+  const barberById = (d: DemoData, id: BarberId) => d.barbers.find((b) => b.id === id)
 
   const value: Ctx = {
     session,
     data,
     setStatus: (id, status) => {
-      // checked against the latest stored data (not the rendered copy), for owners and barbers alike
       const fresh = readDb()
       const verdict = authorizeStatusChange(fresh, session, id, status)
       if (!verdict.ok) return verdict
       const a = fresh.appointments.find((x) => x.id === id)!
       if (a.status === status) return ok
-      mutate('appointment.status', `${a.ref ?? a.id} · ${status}`, (d) => {
+      // re-opening a cancelled appointment must not collide with a booking made in the freed time
+      if (a.status === 'cancelled' && status !== 'cancelled') {
+        const v = checkTime(fresh, a.barberId, new Date(a.start), `${String(new Date(a.start).getHours()).padStart(2, '0')}:${String(new Date(a.start).getMinutes()).padStart(2, '0')}`, a.duration, new Date(), { ignoreId: a.id, staff: true })
+        if (v === 'slot_taken') return { ok: false, reason: 'invalid', detail: 'slot_taken' }
+      }
+      mutate('appointment.status', `${a.ref} · ${status}`, (d) => {
         const t = d.appointments.find((x) => x.id === id)!
+        const stamp = new Date().toISOString()
         t.status = status
-        t.updatedAt = new Date().toISOString()
-        if (status === 'cancelled') t.cancelledBy = session.role
-        else delete t.cancelledBy
+        t.updatedAt = stamp
+        if (status === 'cancelled') t.cancelled = { by: session.role, name: session.name, at: stamp }
+        else delete t.cancelled
       })
       return ok
     },
-    recordPayment: (id, method) => {
-      if (!isOwner) return forbidden
-      const a = raw.appointments.find((x) => x.id === id)
-      if (!a || a.status === 'cancelled' || a.status === 'no_show') return invalid
-      mutate('appointment.payment', `${a.ref ?? a.id} · ${method}`, (d) => {
+    recordPayment: (id, amount) => {
+      const fresh = readDb()
+      const verdict = authorizePayment(fresh, session, id)
+      if (!verdict.ok) return verdict
+      if (!(Number.isFinite(amount) && amount >= 0 && amount < 1_000_000)) return invalid
+      const a = fresh.appointments.find((x) => x.id === id)!
+      mutate('payment.cash', `${a.ref} · ${amount} MKD`, (d) => {
         const t = d.appointments.find((x) => x.id === id)!
-        t.paidWith = method
+        t.payment = { amount: Math.round(amount), at: new Date().toISOString(), byName: session.name, byRole: session.role }
         t.updatedAt = new Date().toISOString()
       })
       return ok
     },
-    reassign: (id, barberId) => {
-      if (!isOwner) return forbidden
-      if (!raw.barbers.some((b) => b.id === barberId)) return invalid
-      mutate('appointment.reassign', `${id} → ${barberId}`, (d) => {
+    clearPayment: (id) => {
+      if (!isOwner()) return forbidden
+      const a = readDb().appointments.find((x) => x.id === id)
+      if (!a?.payment) return invalid
+      mutate('payment.undo', a.ref, (d) => {
         const t = d.appointments.find((x) => x.id === id)!
-        t.barberId = barberId
+        delete t.payment
         t.updatedAt = new Date().toISOString()
+      })
+      return ok
+    },
+    createAppointment: (input) =>
+      withBookingLock(() => {
+        if (!isOwner()) return forbidden
+        if (input.customer && Object.keys(validateDetails(input.customer)).length) return { ok: false, reason: 'invalid', detail: 'details' } as Result
+        return updateDb<Result & { id?: string }>((d) => {
+          if (!input.clientId && !input.customer) return { ok: false, reason: 'invalid', detail: 'details' }
+          const sum = totals(d, input.serviceIds)
+          if (!sum.items.length || sum.unbookable.length) return { ok: false, reason: 'invalid', detail: 'no_services' }
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return invalid
+          const date = fromKey(input.date)
+          const v = checkTime(d, input.barberId, date, input.time, sum.duration, new Date(), { staff: true })
+          if (v !== 'ok') return { ok: false, reason: 'invalid', detail: v === 'slot_taken' ? 'slot_taken' : 'outside_hours' }
+          const stamp = new Date().toISOString()
+          const client = input.clientId ? d.clients.find((c) => c.id === input.clientId) : findOrCreateClient(d, input.customer!, stamp)
+          if (!client) return invalid
+          let ref = `YB-${shortId('', 8)}`
+          while (d.appointments.some((a) => a.ref === ref)) ref = `YB-${shortId('', 8)}`
+          const appt: Appointment = {
+            id: `ab-${ref.slice(3).toLowerCase()}`,
+            ref,
+            clientId: client.id,
+            barberId: input.barberId,
+            items: sum.items,
+            start: at(date, input.time).toISOString(),
+            duration: sum.duration,
+            price: sum.price,
+            status: 'confirmed',
+            source: input.source,
+            ...(input.note?.trim() ? { note: input.note.trim().slice(0, 300) } : {}),
+            createdAt: stamp,
+            updatedAt: stamp,
+          }
+          d.appointments.push(appt)
+          d.appointments.sort((a, b) => a.start.localeCompare(b.start))
+          audit(d, 'appointment.create', `${ref} · ${clientName(client)} · ${barberById(d, input.barberId)?.name}`)
+          return { ok: true, id: appt.id }
+        })
+      }),
+    updateAppointment: (id, input) =>
+      withBookingLock(() => {
+        if (!isOwner()) return forbidden
+        return updateDb<Result>((d) => {
+          const a = d.appointments.find((x) => x.id === id)
+          if (!a) return { ok: false, reason: 'invalid', detail: 'not_found' }
+          if (a.status === 'cancelled' || a.status === 'completed') return invalid
+          const sum = totals(d, input.serviceIds)
+          if (!sum.items.length || sum.unbookable.length) return { ok: false, reason: 'invalid', detail: 'no_services' }
+          const date = fromKey(input.date)
+          const v = checkTime(d, input.barberId, date, input.time, sum.duration, new Date(), { staff: true, ignoreId: a.id })
+          if (v !== 'ok') return { ok: false, reason: 'invalid', detail: v === 'slot_taken' ? 'slot_taken' : 'outside_hours' }
+          Object.assign(a, { barberId: input.barberId, items: sum.items, duration: sum.duration, price: sum.price, start: at(date, input.time).toISOString(), updatedAt: new Date().toISOString() })
+          if (input.note !== undefined) {
+            if (input.note.trim()) a.note = input.note.trim().slice(0, 300)
+            else delete a.note
+          }
+          audit(d, 'appointment.edit', `${a.ref} · ${input.date} ${input.time}`)
+          return ok
+        })
+      }),
+    updateClient: (id, patch) => {
+      if (!isOwner()) return forbidden
+      if (Object.keys(validateDetails(patch)).length) return { ok: false, reason: 'invalid', detail: 'details' }
+      mutate('client.update', id, (d) => {
+        const c = d.clients.find((x) => x.id === id)
+        if (c) Object.assign(c, { firstName: patch.firstName.trim(), lastName: patch.lastName.trim(), phone: patch.phone.trim(), notes: patch.notes.slice(0, 400) })
       })
       return ok
     },
     updateService: (id, patch) => {
-      if (!isOwner) return forbidden
-      if ((patch.price !== undefined && !(patch.price > 0 && patch.price < 1000)) || (patch.duration !== undefined && !(patch.duration >= 10 && patch.duration <= 240))) return invalid
+      if (!isOwner()) return forbidden
+      if (patch.price !== undefined && !(Number.isInteger(patch.price) && patch.price > 0 && patch.price < 100_000)) return invalid
+      if (patch.duration !== undefined && patch.duration !== null && !(Number.isInteger(patch.duration) && patch.duration >= 5 && patch.duration <= 480)) return invalid
       mutate('service.update', id, (d) => Object.assign(d.services.find((s) => s.id === id)!, patch))
       return ok
     },
-    setBarberActive: (id, active) => {
-      if (!isOwner) return forbidden
-      mutate(active ? 'barber.activate' : 'barber.deactivate', id, (d) => {
-        d.barbers.find((b) => b.id === id)!.active = active
-        const st = d.staff.find((s) => s.barberId === id && s.role === 'barber')
-        if (st) st.active = active
-        // a deactivated barber can no longer sign in
-        const acc = d.accounts.find((a) => a.barberId === id && a.role === 'barber')
-        if (acc) acc.active = active
-      })
-      return ok
-    },
     setBarberHours: (id, day, hours) => {
-      if (!isOwner) return forbidden
+      if (!isOwner()) return forbidden
+      if (hours && (!isTime(hours.start) || !isTime(hours.end) || toMin(hours.end) <= toMin(hours.start))) return invalid
       mutate('barber.hours', `${id} · day ${day}`, (d) => {
-        d.barbers.find((b) => b.id === id)!.hours[day] = hours
+        barberById(d, id)!.hours[day] = hours
       })
       return ok
     },
-    addTimeOff: (id, from, to, reason) => {
-      if (!isOwner) return forbidden
-      if (!from || !to || to < from) return invalid
-      mutate('barber.timeoff', `${id} · ${reason}`, (d) => {
-        d.barbers.find((b) => b.id === id)!.timeOff.push({ id: shortId("to-"), from, to, reason })
+    addBreak: (id, day, start, end) => {
+      if (!isOwner()) return forbidden
+      if (!(day >= 0 && day <= 6) || !isTime(start) || !isTime(end) || toMin(end) <= toMin(start)) return invalid
+      mutate('barber.break', `${id} · day ${day} ${start}–${end}`, (d) => {
+        barberById(d, id)!.breaks.push({ id: shortId('br-'), day, start, end })
+      })
+      return ok
+    },
+    removeBreak: (id, breakId) => {
+      if (!isOwner()) return forbidden
+      mutate('barber.break_remove', `${id} · ${breakId}`, (d) => {
+        const b = barberById(d, id)!
+        b.breaks = b.breaks.filter((x) => x.id !== breakId)
+      })
+      return ok
+    },
+    addBlock: (id, block) => {
+      if (!isOwner()) return forbidden
+      const date = /^\d{4}-\d{2}-\d{2}$/
+      if (!date.test(block.from) || !date.test(block.to) || block.to < block.from) return invalid
+      const partial = !!(block.start || block.end)
+      if (partial && (!block.start || !block.end || !isTime(block.start) || !isTime(block.end) || toMin(block.end) <= toMin(block.start))) return invalid
+      mutate('barber.block', `${id} · ${block.from}${block.to !== block.from ? `–${block.to}` : ''}${partial ? ` ${block.start}–${block.end}` : ''}`, (d) => {
+        barberById(d, id)!.blocks.push({ id: shortId('bl-'), from: block.from, to: block.to, ...(partial ? { start: block.start, end: block.end } : {}), reason: block.reason.trim().slice(0, 60) })
+      })
+      return ok
+    },
+    removeBlock: (id, blockId) => {
+      if (!isOwner()) return forbidden
+      mutate('barber.block_remove', `${id} · ${blockId}`, (d) => {
+        const b = barberById(d, id)!
+        b.blocks = b.blocks.filter((x) => x.id !== blockId)
       })
       return ok
     },
     updateProfile: (id, patch) => {
       if (!own(id)) return forbidden
+      if (patch.phone && !isPhone(patch.phone)) return invalid
       const allowed: ProfilePatch = { bio: patch.bio, specialty: patch.specialty, instagram: patch.instagram, phone: patch.phone }
       mutate('barber.profile', id, (d) => {
-        const b = d.barbers.find((x) => x.id === id)!
+        const b = barberById(d, id)!
         for (const [k, v] of Object.entries(allowed)) if (v !== undefined) (b as unknown as Record<string, unknown>)[k] = v
       })
       return ok
     },
-    createBarber: ({ name, email, phone, password }) => {
-      // only the owner creates staff logins; customers can never become barbers
-      if (!isOwner) return forbidden
-      const e = normEmail(email)
-      if (name.trim().length < 2 || !isEmail(e) || !isPhone(phone) || password.length < MIN_PASSWORD) return invalid
-      if (raw.accounts.some((a) => a.email === e)) return taken
-      let id = name.trim().split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9]/g, '') || 'barber'
-      while (raw.barbers.some((b) => b.id === id)) id = `${id}-${shortId('', 3).toLowerCase()}`
-      const now = new Date().toISOString()
-      mutate('staff.create', e, (d) => {
-        d.barbers.push({
-          id,
-          name: name.trim(),
-          years: 0,
-          image: '',
-          instagram: '',
-          phone: phone.trim(),
-          email: e,
-          bio: '',
-          specialty: '',
-          active: true,
-          // starts with the shop's usual week; the owner adjusts it in the barber's sheet
-          hours: { 0: null, 1: null, 2: { start: '10:00', end: '19:00' }, 3: { start: '10:00', end: '19:00' }, 4: { start: '10:00', end: '20:00' }, 5: { start: '10:00', end: '20:00' }, 6: { start: '09:00', end: '18:00' } },
-          timeOff: [],
-          commission: 0.45,
-        })
-        const accountId = `u-${id}`
-        d.staff.push({ id: accountId, name: name.trim(), email: e, role: 'barber', barberId: id, active: true, invitedAt: now })
-        d.accounts.push({ id: accountId, role: 'barber', email: e, name: name.trim(), phone: phone.trim(), passwordHash: hashPassword(e, password), createdAt: now, active: true, barberId: id })
-      })
-      return ok
-    },
-    createBarberLogin: (barberId, email, password) => {
-      if (!isOwner) return forbidden
-      const b = raw.barbers.find((x) => x.id === barberId)
-      const e = normEmail(email)
-      if (!b || !isEmail(e) || password.length < MIN_PASSWORD) return invalid
-      if (raw.accounts.some((x) => x.barberId === barberId)) return invalid // already has a login
-      if (raw.accounts.some((x) => x.email === e)) return taken
-      const now = new Date().toISOString()
-      mutate('staff.login', `${barberId} · ${e}`, (d) => {
-        const staff = d.staff.find((x) => x.barberId === barberId)
-        const id = staff?.id ?? `u-${barberId}`
-        if (staff) Object.assign(staff, { email: e, active: b.active })
-        else d.staff.push({ id, name: b.name, email: e, role: 'barber', barberId, active: b.active, invitedAt: now })
-        d.barbers.find((x) => x.id === barberId)!.email = e
-        d.accounts.push({ id, role: 'barber', email: e, name: b.name, phone: b.phone, passwordHash: hashPassword(e, password), createdAt: now, active: b.active, barberId })
-      })
-      return ok
-    },
     updateBarber: (id, patch) => {
-      if (!isOwner) return forbidden
-      const b = raw.barbers.find((x) => x.id === id)
+      if (!isOwner()) return forbidden
+      const b = barberById(readDb(), id)
       if (!b) return invalid
-      const acc = raw.accounts.find((a) => a.barberId === id)
       const next = { ...b, ...patch }
-      if (next.name.trim().length < 2 || (next.phone && !isPhone(next.phone)) || !isEmail(next.email) || !(next.years >= 0 && next.years < 70)) return invalid
-      const e = normEmail(next.email)
-      if (e !== normEmail(b.email)) {
-        // the built-in demo logins keep their email
-        if (acc?.builtIn) return forbidden
-        if (raw.accounts.some((a) => a.email === e && a.id !== acc?.id)) return taken
-      }
+      if (next.name.trim().length < 2 || (next.phone && !isPhone(next.phone)) || !(next.years >= 0 && next.years < 70)) return invalid
       mutate('barber.update', id, (d) => {
-        const t = d.barbers.find((x) => x.id === id)!
-        Object.assign(t, { name: next.name.trim(), phone: next.phone.trim(), email: e, specialty: next.specialty, bio: next.bio, years: next.years })
-        const st = d.staff.find((s) => s.barberId === id)
-        if (st) Object.assign(st, { name: t.name, email: e })
-        const a = d.accounts.find((x) => x.barberId === id)
-        if (a) Object.assign(a, { name: t.name, email: e, phone: t.phone })
-      })
-      return ok
-    },
-    confirmGiftPayment: (ref) => {
-      const g = raw.giftCards.find((x) => x.reference === ref)
-      if (!isOwner) return forbidden
-      if (!g || g.payment !== 'pending') return invalid
-      mutate('gift.confirm_payment', ref, (d) => {
-        const t = d.giftCards.find((x) => x.reference === ref)!
-        t.payment = 'paid'
-        t.balance = t.amount
-        t.activatedAt = new Date().toISOString()
-        t.delivery = 'manual_required'
-      })
-      return ok
-    },
-    cancelGift: (ref) => {
-      const g = raw.giftCards.find((x) => x.reference === ref)
-      if (!isOwner) return forbidden
-      if (!g || g.payment !== 'pending') return invalid
-      mutate('gift.cancel', ref, (d) => {
-        d.giftCards.find((x) => x.reference === ref)!.payment = 'cancelled'
-      })
-      return ok
-    },
-    markGiftDelivered: (ref) => {
-      const g = raw.giftCards.find((x) => x.reference === ref)
-      if (!isOwner) return forbidden
-      if (!g || g.payment !== 'paid') return invalid
-      mutate('gift.delivered', ref, (d) => {
-        d.giftCards.find((x) => x.reference === ref)!.delivery = 'delivered'
-      })
-      return ok
-    },
-    redeemGift: (ref, amount) => {
-      const g = raw.giftCards.find((x) => x.reference === ref)
-      if (!isOwner) return forbidden
-      // unpaid / inactive cards can never be redeemed
-      if (!g || g.payment !== 'paid' || !(amount > 0) || amount > g.balance) return invalid
-      mutate('gift.redeem', `${ref} · €${amount}`, (d) => {
-        const t = d.giftCards.find((x) => x.reference === ref)!
-        t.balance = Math.round((t.balance - amount) * 100) / 100
-        t.redemptions.push({ at: new Date().toISOString(), amount })
-      })
-      return ok
-    },
-    setMembershipStatus: (id, status) => {
-      if (!isOwner) return forbidden
-      mutate('membership.status', `${id} · ${status}`, (d) => {
-        d.memberships.find((m) => m.id === id)!.status = status
+        const t = barberById(d, id)!
+        Object.assign(t, { name: next.name.trim(), phone: next.phone.trim(), specialty: next.specialty, bio: next.bio, years: next.years })
+        const acc = d.accounts.find((x) => x.barberId === id)
+        if (acc) acc.name = t.name
       })
       return ok
     },
     updateSettings: (patch) => {
-      if (!isOwner) return forbidden
+      if (!isOwner()) return forbidden
+      const s = { ...readDb().settings, ...patch }
+      if (!(s.bookingWindowDays >= 1 && s.bookingWindowDays <= 120) || !(s.cancellationHours >= 0 && s.cancellationHours <= 72) || !(s.bufferMinutes >= 0 && s.bufferMinutes <= 30)) return invalid
       mutate('settings.update', Object.keys(patch).join(', '), (d) => Object.assign(d.settings, patch))
       return ok
     },
-    resetDemo: () => {
-      if (!isOwner) return forbidden
-      resetDb()
+    resetDemo: (empty) => {
+      if (!isOwner()) return forbidden
+      resetDb({ empty, keepSession: true })
       return ok
     },
   }

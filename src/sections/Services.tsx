@@ -5,8 +5,8 @@ import { useReveal } from '../hooks/useReveal'
 import { useBooking } from '../context/booking'
 import { SectionLabel } from '../components/SectionLabel'
 import { Img } from '../components/Img'
-import { serviceCategories, services, type ServiceCategory } from '../data/content'
-import { formatPrice } from '../data/site'
+import { serviceCategories, type ServiceCategory } from '../data/content'
+import { useCatalog } from '../booking/catalog'
 import { useI18n } from '../i18n'
 
 type Filter = 'All' | ServiceCategory
@@ -15,7 +15,9 @@ const filters: Filter[] = ['All', ...serviceCategories]
 export function Services() {
   const root = useRef<HTMLElement>(null)
   const { bookService } = useBooking()
-  const { t, locale } = useI18n()
+  const { t, locale, fmt } = useI18n()
+  // prices, durations and on/off come from the dashboard (demo database)
+  const { services } = useCatalog()
   const [filter, setFilter] = useState<Filter>('All')
   const [hovered, setHovered] = useState<string | null>(null)
   useReveal(root)
@@ -93,7 +95,8 @@ export function Services() {
                 >
                   <button
                     type="button"
-                    onClick={() => bookService(s.id)}
+                    onClick={() => s.bookable && bookService(s.id)}
+                    aria-disabled={!s.bookable || undefined}
                     onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(s.id)}
                     className={`group/row grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-1 py-5 text-left transition-opacity duration-500 md:grid-cols-12 md:gap-x-6 md:py-7 ${
                       dim ? 'opacity-30' : 'opacity-100'
@@ -109,19 +112,25 @@ export function Services() {
                       <span className="mt-1 block text-sm text-ink/55">{t.services.items[s.id].description}</span>
                     </span>
                     <span className="label hidden text-ink/50 md:col-span-2 md:block md:text-right">
-                      {s.duration} {t.common.min}
+                      {s.duration ? `${s.duration} ${t.common.min}` : t.services.noDuration}
                     </span>
                     <span className="text-right md:col-span-2">
                       <span className="block text-[clamp(1.2rem,2.2vw,1.9rem)] font-bold tabular-nums [font-stretch:122%]">
-                        {formatPrice(s.price)}
+                        {fmt.price(s.price)}
                       </span>
                       <span className="label block text-ink/45 md:hidden">
-                        {s.duration} {t.common.min}
+                        {s.duration ? `${s.duration} ${t.common.min}` : t.services.noDuration}
                       </span>
                     </span>
                     <span className="hidden justify-end md:col-span-2 md:flex">
                       <span className="flex h-9 items-center gap-1.5 rounded-full border border-ink/20 px-4 text-sm transition-colors duration-300 group-hover/row:border-ink group-hover/row:bg-ink group-hover/row:text-paper">
-                        {t.services.book} <ArrowUpRight className="size-3.5" strokeWidth={1.75} />
+                        {s.bookable ? (
+                          <>
+                            {t.services.book} <ArrowUpRight className="size-3.5" strokeWidth={1.75} />
+                          </>
+                        ) : (
+                          t.services.onRequest
+                        )}
                       </span>
                     </span>
                   </button>

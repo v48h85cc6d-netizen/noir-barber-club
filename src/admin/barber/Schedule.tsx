@@ -1,52 +1,55 @@
-import { Info } from 'lucide-react'
 import type { BarberRecord } from '../data/types'
+import { toKey } from '../../demo/bookings'
 import { useAdminT } from '../i18n'
-import { Card, useNow } from '../ui'
+import { Card } from '../ui'
+import { WEEK } from '../owner/Barbers'
 
-const ORDER = [1, 2, 3, 4, 5, 6, 0]
-
-/** Own hours and time off — read-only; the owner manages them. */
+/** Read-only: Besir's hours, breaks and blocked times (Yusuf manages them). */
 export function Schedule({ me }: { me: BarberRecord }) {
   const { t, fmt } = useAdminT()
-  const today = useNow().getDay()
+  const weekday = (d: number) => fmt.weekday(new Date(2024, 0, 7 + d), 'long')
+  const today = toKey(new Date())
+  const blocks = me.blocks.filter((b) => b.to >= today).sort((a, b) => a.from.localeCompare(b.from))
   return (
     <div className="space-y-5">
-      <h1 className="display text-[2rem]">
-        <b>{t.nav.schedule}</b>
-      </h1>
-      <Card title={t.bApp.myHours}>
+      <div>
+        <h1 className="display text-[clamp(1.9rem,6vw,2.6rem)]">
+          <b>{t.nav.schedule}</b>
+        </h1>
+        <p className="mt-2 text-sm text-paper/55">{t.bApp.scheduleIntro}</p>
+      </div>
+      <Card title={t.barbers.hours}>
         <ul className="divide-y divide-paper/[0.06]">
-          {ORDER.map((d) => {
+          {WEEK.map((d) => {
             const h = me.hours[d]
+            const br = me.breaks.filter((x) => x.day === d)
             return (
-              <li key={d} className={`flex items-center justify-between py-3 ${d === today ? 'font-semibold text-paper' : 'text-paper/75'}`}>
-                <span className="first-letter:uppercase">{fmt.weekday(new Date(2024, 0, 7 + d), 'long')}</span>
-                <span className="tabular-nums">{h ? `${h.start} – ${h.end}` : <span className="text-paper/35">{t.barbers.off}</span>}</span>
+              <li key={d} className="flex items-baseline justify-between gap-3 py-2.5 text-sm">
+                <span className="font-medium capitalize">{weekday(d)}</span>
+                <span className="text-right">
+                  <span className="font-mono">{h ? `${h.start}–${h.end}` : t.common.closed}</span>
+                  {br.length > 0 && <span className="block text-xs text-paper/50">{t.barbers.breaks}: {br.map((x) => `${x.start}–${x.end}`).join(', ')}</span>}
+                </span>
               </li>
             )
           })}
         </ul>
       </Card>
-      <Card title={t.bApp.myTimeOff}>
-        {me.timeOff.length === 0 ? (
-          <p className="text-sm text-paper/45">{t.barbers.noTimeOff}</p>
+      <Card title={t.barbers.blocks}>
+        {blocks.length === 0 ? (
+          <p className="text-sm text-paper/50">{t.barbers.noBlocks}</p>
         ) : (
-          <ul className="space-y-2">
-            {me.timeOff.map((o) => (
-              <li key={o.id} className="flex justify-between gap-3 rounded-xl border border-paper/[0.06] px-3 py-3 text-sm">
-                <span>{o.reason}</span>
-                <span className="tabular-nums text-paper/60">
-                  {fmt.date(new Date(o.from), { day: 'numeric', month: 'short' })} – {fmt.date(new Date(o.to), { day: 'numeric', month: 'short' })}
-                </span>
+          <ul className="divide-y divide-paper/[0.06] text-sm">
+            {blocks.map((x) => (
+              <li key={x.id} className="py-2">
+                {fmt.date(new Date(`${x.from}T12:00`), { weekday: 'short', day: 'numeric', month: 'short' })}
+                {x.to !== x.from && ` – ${fmt.date(new Date(`${x.to}T12:00`), { day: 'numeric', month: 'short' })}`} · <span className="font-mono">{x.start ? `${x.start}–${x.end}` : t.common.allDay}</span>
+                {x.reason && <span className="text-paper/55"> · {x.reason}</span>}
               </li>
             ))}
           </ul>
         )}
       </Card>
-      <p className="flex gap-3 rounded-2xl border border-paper/[0.07] p-4 text-sm text-paper/60">
-        <Info className="mt-0.5 size-4 shrink-0 text-[#8a6a33]" strokeWidth={1.5} />
-        {t.bApp.hoursNote}
-      </p>
     </div>
   )
 }

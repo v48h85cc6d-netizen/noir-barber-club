@@ -1,22 +1,23 @@
 /**
- * Command Center data model. Mirrors the planned Supabase tables
- * (docs/command-center-architecture.md), so the demo store can later be
- * swapped for the real database without touching the screens.
+ * Yusuf Barber data model (Phase 1, browser demo).
+ * Mirrors the planned Supabase tables (docs/PHASE2_SUPABASE.md and
+ * docs/phase2-schema.sql), so the demo store can later be swapped for the
+ * real database without touching the screens.
  */
 import type { ServiceId } from '../../data/content'
 
 export type Role = 'owner' | 'barber'
-/** The four founding barbers use their public ids; barbers the owner adds get generated ids. */
+/** 'yusuf' (owner) and 'besir' (employee) */
 export type BarberId = string
 
 /**
- * DEMO login account (localStorage only). Passwords are stored as a salted
+ * DEMO staff login (localStorage only). Passwords are stored as a salted
  * SHA-256 digest, which is still NOT secure: anyone with the browser can read
- * and change this data. Real sign-in replaces this table with the auth provider.
+ * and change this data. Phase 2 replaces this table with Supabase Auth.
  */
 export interface DemoAccount {
   id: string
-  role: 'owner' | 'barber' | 'customer'
+  role: Role
   /** stored lower-case */
   email: string
   name: string
@@ -24,25 +25,9 @@ export interface DemoAccount {
   passwordHash: string
   createdAt: string
   active: boolean
-  /** owner/barber accounts point at their barber record */
-  barberId?: BarberId
-  /** customer accounts point at their client record */
-  clientId?: string
-  /** customers: when the email address was verified with the emailed code (accounts only exist once verified) */
-  emailVerifiedAt?: string
-  /** the two built-in demo logins cannot be removed or have their email changed */
+  /** the barber profile this login belongs to */
+  barberId: BarberId
   builtIn?: boolean
-}
-
-export interface StaffAccount {
-  id: string
-  name: string
-  email: string
-  role: Role
-  barberId?: BarberId
-  active: boolean
-  invitedAt: string
-  lastSeenAt?: string
 }
 
 export interface Hours {
@@ -50,101 +35,106 @@ export interface Hours {
   end: string
 }
 
+/** A weekly recurring break, e.g. lunch every weekday. */
+export interface BreakRule {
+  id: string
+  /** 0 = Sunday … 6 = Saturday */
+  day: number
+  start: string
+  end: string
+}
+
+/**
+ * A blocked period. Without start/end it blocks the whole day(s) from…to;
+ * with start/end it blocks that time window on each of those days.
+ * Dates are local "yyyy-mm-dd".
+ */
+export interface Block {
+  id: string
+  from: string
+  to: string
+  start?: string
+  end?: string
+  reason: string
+}
+
 export interface BarberRecord {
   id: BarberId
   name: string
+  role: Role
   years: number
   image: string
   instagram: string
   phone: string
-  email: string
   bio: string
   specialty: string
   active: boolean
   /** 0 = Sunday … 6 = Saturday; null = not working */
   hours: Record<number, Hours | null>
-  timeOff: { id: string; from: string; to: string; reason: string }[]
-  /** commission share of service revenue, shown to the owner only */
-  commission: number
+  breaks: BreakRule[]
+  blocks: Block[]
 }
 
 export type AppointmentStatus = 'booked' | 'confirmed' | 'arrived' | 'in_chair' | 'completed' | 'no_show' | 'cancelled'
 export type BookingSource = 'online' | 'phone' | 'walk_in'
-export type PayMethod = 'card' | 'cash' | 'gift_card' | 'membership'
+
+/** One service inside an appointment, with the price and duration at booking time. */
+export interface AppointmentItem {
+  serviceId: ServiceId
+  price: number
+  duration: number
+}
+
+/** Cash received at the shop. The only payment method. */
+export interface Payment {
+  amount: number
+  at: string
+  byName: string
+  byRole: Role
+}
 
 export interface Appointment {
   id: string
+  /** booking reference shown to the customer, e.g. "YB-7K3QXM2P" */
+  ref: string
   clientId: string
   barberId: BarberId
-  serviceId: ServiceId
+  items: AppointmentItem[]
   start: string // ISO
+  /** total minutes of all items */
   duration: number
+  /** total price of all items (MKD) */
   price: number
   status: AppointmentStatus
   source: BookingSource
   note?: string
-  paidWith?: PayMethod
-  /** booking reference shown to the customer (online bookings) */
-  ref?: string
-  createdAt?: string
-  updatedAt?: string
-  cancelledBy?: 'customer' | 'barber' | 'owner'
+  /** SHA-256 of the private manage code given to the customer (online bookings) */
+  manageHash?: string
+  payment?: Payment
+  createdAt: string
+  updatedAt: string
+  cancelled?: { by: 'customer' | Role; name: string; at: string }
 }
 
 export interface Client {
   id: string
-  name: string
+  firstName: string
+  lastName: string
+  /** as typed; matching uses the digits only */
   phone: string
-  email: string
   since: string
   notes: string
-  /** '' when the client has not booked a barber yet */
-  preferredBarber: BarberId | ''
-  /** set for customers who registered on the website */
-  accountId?: string
-  tags: ('member' | 'regular' | 'new')[]
-  marketing: boolean
 }
+
+export type ServiceCategory = 'haircuts' | 'beard' | 'care'
 
 export interface ServiceRecord {
   id: ServiceId
-  category: 'haircuts' | 'beard' | 'rituals'
-  duration: number
+  category: ServiceCategory
+  /** null = not configured yet: the service cannot be booked */
+  duration: number | null
   price: number
   active: boolean
-}
-
-export type GiftPayment = 'pending' | 'paid' | 'cancelled'
-export type GiftDelivery = 'awaiting_payment' | 'manual_required' | 'delivered'
-
-export interface GiftCardRecord {
-  reference: string
-  code: string
-  createdAt: string
-  amount: number
-  balance: number
-  recipient: string
-  sender: string
-  sendTo: string
-  deliveryMethod: 'email' | 'whatsapp' | 'sms'
-  paymentMethod: 'cod' | 'in_person'
-  payment: GiftPayment
-  delivery: GiftDelivery
-  activatedAt?: string
-  redemptions: { at: string; amount: number }[]
-}
-
-export type MembershipStatus = 'active' | 'paused' | 'past_due' | 'cancelled'
-
-export interface MembershipRecord {
-  id: string
-  clientId: string
-  planId: 'essential' | 'club' | 'black'
-  status: MembershipStatus
-  billing: 'monthly' | 'annual'
-  since: string
-  renews: string
-  visitsThisMonth: number
 }
 
 export interface AuditEntry {
@@ -158,28 +148,22 @@ export interface AuditEntry {
 
 export interface Settings {
   bookingWindowDays: number
+  /** customers may cancel online until this many hours before the start (0 = until it starts) */
   cancellationHours: number
-  noShowFeePercent: number
   bufferMinutes: number
-  allowWalkIns: boolean
-  cashOnDelivery: boolean
-  codArea: string
-  reminderHours: number
 }
 
 export interface DemoData {
   /** schema version, bumped when the stored shape changes */
   version: number
-  /** when the sample data was generated */
   seededAt: string
+  /** true when the sample appointments were removed ("start empty") */
+  empty?: boolean
   accounts: DemoAccount[]
-  staff: StaffAccount[]
   barbers: BarberRecord[]
   clients: Client[]
   appointments: Appointment[]
   services: ServiceRecord[]
-  giftCards: GiftCardRecord[]
-  memberships: MembershipRecord[]
   audit: AuditEntry[]
   settings: Settings
 }

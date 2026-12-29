@@ -4,22 +4,23 @@ import './index.css'
 import App from './App.tsx'
 import { I18nProvider } from './i18n'
 
-// /admin is the private Command Center and /account the customer area: both load on demand
+// /admin (the staff dashboards) and /staff-login load on demand.
+// /account (old customer accounts) no longer exists: customers book without an account.
 const isAdmin = /^\/admin(\/|$)/.test(window.location.pathname)
-const isAccount = /^\/account(\/|$)/.test(window.location.pathname)
 const isStaffLogin = /^\/staff-login\/?$/.test(window.location.pathname)
 const AdminApp = lazy(() => import('./admin/AdminApp'))
-const AccountApp = lazy(() => import('./account/AccountApp'))
 const StaffSignInApp = lazy(() => import('./admin/StaffSignIn'))
 
 const root = createRoot(document.getElementById('root')!)
 
-if (isAdmin || isAccount || isStaffLogin) {
+if (/^\/account(\/|$)/.test(window.location.pathname)) window.history.replaceState(null, '', '/?manage')
+
+if (isAdmin || isStaffLogin) {
   // light glass theme from the first paint (no dark flash)
   document.documentElement.classList.add('cc-root')
   root.render(
     <StrictMode>
-      <Suspense fallback={<div style={{ minHeight: '100svh', background: '#f6f4ef' }} />}>{isAdmin ? <AdminApp /> : isStaffLogin ? <StaffSignInApp /> : <AccountApp />}</Suspense>
+      <Suspense fallback={<div style={{ minHeight: '100svh', background: '#f6f4ef' }} />}>{isAdmin ? <AdminApp /> : <StaffSignInApp />}</Suspense>
     </StrictMode>,
   )
 } else {

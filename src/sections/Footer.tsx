@@ -43,7 +43,7 @@ export function Footer() {
   const [sent, setSent] = useState(false)
   useReveal(root)
 
-  // apply a prefill request (from membership / gift cards) once per request
+  // apply a prefill request (from another section) once per request
   const [applied, setApplied] = useState(0)
   if (prefill && prefill.nonce !== applied) {
     setApplied(prefill.nonce)

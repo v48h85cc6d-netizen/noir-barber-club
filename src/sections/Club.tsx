@@ -123,7 +123,7 @@ export function Club() {
               <p data-reveal="fade" className="display col-span-3 text-[clamp(1.3rem,2.1vw,1.9rem)] leading-[1.12]">
                 {t.club.quote}
                 <span className="label mt-4 block text-ink/50">
-                  Marco Velden — {t.club.founder}
+                  Yusuf — {t.club.founder}
                 </span>
               </p>
             </div>

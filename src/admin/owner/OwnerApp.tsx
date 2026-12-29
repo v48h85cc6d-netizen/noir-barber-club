@@ -1,21 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
-import {
-  BadgeCheck,
-  BarChart3,
-  CalendarDays,
-  ExternalLink,
-  Gift,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  Settings as Cog,
-  SwatchBook,
-  TrendingUp,
-  UserRound,
-  Users,
-  type LucideIcon,
-} from 'lucide-react'
+import { Banknote, CalendarDays, ExternalLink, LayoutDashboard, LogOut, Menu, Receipt, Settings as Cog, SwatchBook, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { Wordmark } from '../../components/Logo'
 import { LanguageSegmented } from '../../components/LanguageSwitcher'
 import { useStore } from '../data/store'
@@ -25,42 +10,46 @@ import { DemoBanner } from '../DemoBanner'
 import { Overview } from './Overview'
 import { Appointments } from './Appointments'
 import { Barbers } from './Barbers'
-import { Clients } from './Clients'
+import { Customers } from './Customers'
 import { Services } from './Services'
-import { Revenue } from './Revenue'
-import { GiftCards } from './GiftCards'
-import { Memberships } from './Memberships'
-import { Reports } from './Reports'
+import { DailyClosing } from './DailyClosing'
+import { Finances } from './Finances'
 import { Settings } from './Settings'
+import { isUnpaid, sameDay } from '../data/select'
 
-type NavKey = 'overview' | 'appointments' | 'clients' | 'barbers' | 'services' | 'revenue' | 'giftCards' | 'memberships' | 'reports' | 'settings'
-const groups: { key: 'groupDaily' | 'groupBusiness' | 'groupSystem'; items: { key: NavKey; path: string; icon: LucideIcon }[] }[] = [
+type NavKey = 'overview' | 'appointments' | 'closing' | 'finances' | 'customers' | 'barbers' | 'services' | 'settings'
+const groups: { key: 'groupDaily' | 'groupMoney' | 'groupShop'; items: { key: NavKey; path: string; icon: LucideIcon }[] }[] = [
   {
     key: 'groupDaily',
     items: [
       { key: 'overview', path: 'overview', icon: LayoutDashboard },
       { key: 'appointments', path: 'appointments', icon: CalendarDays },
-      { key: 'clients', path: 'clients', icon: Users },
+      { key: 'customers', path: 'customers', icon: Users },
     ],
   },
   {
-    key: 'groupBusiness',
+    key: 'groupMoney',
+    items: [
+      { key: 'closing', path: 'closing', icon: Receipt },
+      { key: 'finances', path: 'finances', icon: Banknote },
+    ],
+  },
+  {
+    key: 'groupShop',
     items: [
       { key: 'barbers', path: 'barbers', icon: UserRound },
       { key: 'services', path: 'services', icon: SwatchBook },
-      { key: 'revenue', path: 'revenue', icon: TrendingUp },
-      { key: 'giftCards', path: 'gift-cards', icon: Gift },
-      { key: 'memberships', path: 'memberships', icon: BadgeCheck },
-      { key: 'reports', path: 'reports', icon: BarChart3 },
+      { key: 'settings', path: 'settings', icon: Cog },
     ],
   },
-  { key: 'groupSystem', items: [{ key: 'settings', path: 'settings', icon: Cog }] },
 ]
 
 function NavItems({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useAdminT()
   const { data } = useStore()
-  const pendingGifts = data.giftCards.filter((g) => g.payment === 'pending' || (g.payment === 'paid' && g.delivery === 'manual_required')).length
+  const now = useNow()
+  // completed today but no cash recorded yet: a reminder on the daily closing
+  const unpaidToday = data.appointments.filter((a) => isUnpaid(a) && sameDay(new Date(a.start), now)).length
   return (
     <nav aria-label={t.nav.menu} className="space-y-7">
       {groups.map((g) => (
@@ -73,7 +62,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
                   to={`/owner/${it.path}`}
                   onClick={onNavigate}
                   className={({ isActive }) =>
-                    `group relative flex h-10 items-center gap-3 rounded-xl px-3 text-[0.9rem] transition-colors ${
+                    `group relative flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9rem] transition-colors ${
                       isActive ? 'bg-white/85 text-paper shadow-[0_1px_0_rgba(255,255,255,0.9)_inset,0_6px_16px_-10px_rgba(31,30,28,0.35)] ring-1 ring-paper/[0.06]' : 'text-paper/60 hover:bg-white/50 hover:text-paper'
                     }`
                   }
@@ -83,8 +72,8 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
                       <span className={`absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-full bg-[#d2b07a] transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`} />
                       <it.icon className={`size-[18px] ${isActive ? 'text-[#8a6a33]' : ''}`} strokeWidth={1.5} />
                       <span className="min-w-0 flex-1 truncate">{t.nav[it.key]}</span>
-                      {it.key === 'giftCards' && pendingGifts > 0 && (
-                        <span className="grid min-w-5 place-items-center rounded-full bg-[#d2b07a] px-1.5 text-[0.65rem] font-semibold text-[#1f1e1c]">{pendingGifts}</span>
+                      {it.key === 'closing' && unpaidToday > 0 && (
+                        <span className="grid min-w-5 place-items-center rounded-full bg-[#d2b07a] px-1.5 text-[0.65rem] font-semibold text-[#1f1e1c]">{unpaidToday}</span>
                       )}
                     </>
                   )}
@@ -139,7 +128,7 @@ export default function OwnerApp({ onSignOut }: { onSignOut: () => void }) {
       <aside className="glass-bar fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col border-r border-white/70 px-4 py-6 shadow-[1px_0_0_rgba(31,30,28,0.05),12px_0_40px_-30px_rgba(31,30,28,0.35)] lg:flex">
         <div className="px-3">
           <Wordmark className="w-28" />
-          <div className="label mt-3 text-[#8a6a33]">{t.brand.name}</div>
+          <div className="label mt-3 text-[#8a6a33]">{t.brand.owner}</div>
         </div>
         <div className="cc-scroll -mr-2 mt-9 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-2">
           <NavItems />
@@ -183,13 +172,11 @@ export default function OwnerApp({ onSignOut }: { onSignOut: () => void }) {
           <Routes>
             <Route path="overview" element={<Overview />} />
             <Route path="appointments" element={<Appointments />} />
-            <Route path="clients" element={<Clients />} />
+            <Route path="customers" element={<Customers />} />
             <Route path="barbers" element={<Barbers />} />
             <Route path="services" element={<Services />} />
-            <Route path="revenue" element={<Revenue />} />
-            <Route path="gift-cards" element={<GiftCards />} />
-            <Route path="memberships" element={<Memberships />} />
-            <Route path="reports" element={<Reports />} />
+            <Route path="closing" element={<DailyClosing />} />
+            <Route path="finances" element={<Finances />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="overview" replace />} />
           </Routes>

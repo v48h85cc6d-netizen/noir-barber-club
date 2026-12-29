@@ -15,7 +15,7 @@ export function StaffChooser() {
     'group flex w-full items-center gap-4 rounded-2xl border border-paper/10 bg-white/70 p-4 text-left shadow-[0_6px_18px_-14px_rgba(31,30,28,0.4)] transition-colors hover:border-[#b8935a]/60 hover:bg-white'
   return (
     <AuthLayout eyebrow={t.login.eyebrow} intro={t.login.intro} backHref="/" backLabel={t.login.backToSite}>
-      <div className="label text-paper/45">NOIR</div>
+      <div className="label text-paper/45">Yusuf Barber</div>
       <h1 className="display mt-3 text-[clamp(2.2rem,5vw,3.2rem)]">
         <b>{t.login.title}</b>
       </h1>
@@ -43,9 +43,6 @@ export function StaffChooser() {
           <ArrowRight className="size-5 shrink-0 text-paper/40 transition-transform group-hover:translate-x-1 group-hover:text-paper" strokeWidth={1.5} />
         </Link>
       </div>
-      <a href="/account/login" className="mt-6 text-sm text-paper/60 underline underline-offset-4 hover:text-paper">
-        {t.login.customerLink}
-      </a>
       <DemoAuthNote>{t.demo.long}</DemoAuthNote>
       <button
         type="button"
@@ -81,7 +78,7 @@ export function StaffLogin({ area }: { area: 'owner' | 'barber' }) {
       nav(from && from.startsWith(home) ? from : home, { replace: true })
       return
     }
-    if (r.error === 'wrong_area') setError(r.accountRole === 'customer' ? t.login.errCustomer : area === 'owner' ? t.login.errNotOwner : t.login.errNotBarber)
+    if (r.error === 'wrong_area') setError(area === 'owner' ? t.login.errNotOwner : t.login.errNotBarber)
     else setError(r.error === 'inactive' ? t.login.errInactive : t.login.errInvalid)
   }
 

@@ -50,7 +50,7 @@ const COPY: Record<MailLang, Copy> = {
     cash: 'Payment in cash at the shop.',
     manage: 'View or manage booking',
     manageNote: 'Keep your booking reference. You can view or cancel your appointment online until it starts.',
-    map: 'Open in maps',
+    map: 'Open in Apple Maps',
     closing: 'Thank you for choosing YUSUF BARBER.',
     seeYou: 'See you soon!',
     footer: 'You are receiving this email because an appointment was booked at YUSUF BARBER with this address.',
@@ -68,7 +68,7 @@ const COPY: Record<MailLang, Copy> = {
     cash: 'Bezahlung bar im Laden.',
     manage: 'Buchung ansehen oder verwalten',
     manageNote: 'Bewahre deine Buchungsnummer auf. Du kannst deinen Termin bis zum Beginn online ansehen oder stornieren.',
-    map: 'In Karten öffnen',
+    map: 'In Apple Karten öffnen',
     closing: 'Danke, dass du dich für YUSUF BARBER entschieden hast.',
     seeYou: 'Bis bald!',
     footer: 'Du erhältst diese E-Mail, weil mit dieser Adresse ein Termin bei YUSUF BARBER gebucht wurde.',
@@ -86,7 +86,7 @@ const COPY: Record<MailLang, Copy> = {
     cash: 'Pagesa bëhet me para në dorë në lokal.',
     manage: 'Shiko ose menaxho rezervimin',
     manageNote: 'Ruaje numrin e rezervimit. Mund ta shikosh ose ta anulosh terminin online deri sa të fillojë.',
-    map: 'Hape në hartë',
+    map: 'Hape në Apple Maps',
     closing: 'Faleminderit që zgjodhe YUSUF BARBER.',
     seeYou: 'Shihemi së shpejti!',
     footer: 'E merr këtë email sepse me këtë adresë u rezervua një termin te YUSUF BARBER.',
@@ -104,7 +104,7 @@ const COPY: Record<MailLang, Copy> = {
     cash: 'Плаќање во готово во салонот.',
     manage: 'Види или управувај со резервацијата',
     manageNote: 'Зачувај го бројот на резервацијата. Можеш да го видиш или откажеш терминот онлајн до неговиот почеток.',
-    map: 'Отвори на мапа',
+    map: 'Отвори во Apple Maps',
     closing: 'Ти благодариме што го избра YUSUF BARBER.',
     seeYou: 'Се гледаме наскоро!',
     footer: 'Ја добиваш оваа е-порака бидејќи со оваа адреса е закажан термин во YUSUF BARBER.',
@@ -122,7 +122,7 @@ const COPY: Record<MailLang, Copy> = {
     cash: 'Ödeme dükkânda nakit yapılır.',
     manage: 'Randevunu görüntüle veya yönet',
     manageNote: 'Randevu numaranı sakla. Randevunu başlayana kadar online görüntüleyebilir veya iptal edebilirsin.',
-    map: 'Haritada aç',
+    map: 'Apple Haritalar’da aç',
     closing: 'YUSUF BARBER’ı seçtiğin için teşekkürler.',
     seeYou: 'Görüşmek üzere!',
     footer: 'Bu e-postayı, bu adresle YUSUF BARBER’da randevu alındığı için alıyorsun.',
@@ -165,8 +165,9 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
   const timeLabel = `${d.time}–${endTime(d.time, d.duration)}`
   const money = (n: number) => `${new Intl.NumberFormat(tag).format(n)} MKD`
   const fullName = `${d.firstName} ${d.lastName}`
-  const address = [site.address.street, site.address.city, site.address.country].join(', ')
-  const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.address.mapQuery)}`
+  // official location (src/data/site.ts): the exact Apple Maps link; the address only once confirmed
+  const address = site.location.address
+  const mapUrl = site.location.mapsUrl
   const services = d.items.map((i) => ({ name: serviceName(d.lang, i.id), price: money(i.price), duration: c.min(i.duration) }))
 
   const row = (label: string, value: string) =>
@@ -204,7 +205,7 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
       ${row(c.labels.services, serviceRows)}
       ${row(c.labels.duration, esc(c.min(d.duration)))}
       ${row(c.labels.total, `<b>${esc(money(d.price))}</b><div style="font-size:13px;color:#8b8a86">${esc(c.cash)}</div>`)}
-      ${row(c.labels.location, `${esc(address)}<div><a href="${esc(mapUrl)}" style="font-size:13px;color:#0a0a0b">${esc(c.map)}</a></div>`)}
+      ${row(c.labels.location, `${address ? `${esc(address)}<div>` : '<div>'}<a href="${esc(mapUrl)}" style="font-size:13px;color:#0a0a0b">${esc(c.map)}</a></div>`)}
     </table>
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:30px 0 14px"><tr><td style="background:#0a0a0b;border-radius:999px">
       <a href="${esc(d.manageUrl)}" style="display:inline-block;padding:15px 28px;font:600 15px/1 Helvetica,Arial,sans-serif;color:#ebeae7;text-decoration:none">${esc(c.manage)} &rarr;</a>
@@ -214,7 +215,7 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
     <p style="margin:0 0 32px;font:700 15px/1.6 Helvetica,Arial,sans-serif;color:#0a0a0b">${esc(c.seeYou)}</p>
   </td></tr>
   <tr><td style="background:#121214;border-radius:0 0 20px 20px;padding:22px 36px">
-    <div style="font:12px/1.6 Helvetica,Arial,sans-serif;color:#8b8a86">YUSUF BARBER · ${esc(address)}</div>
+    <div style="font:12px/1.6 Helvetica,Arial,sans-serif;color:#8b8a86">YUSUF BARBER · ${address ? `${esc(address)} · ` : ''}<a href="${esc(mapUrl)}" style="color:#8b8a86">${esc(c.map)}</a></div>
     <div style="margin-top:6px;font:11px/1.6 Helvetica,Arial,sans-serif;color:#5d5c59">${esc(c.footer)}</div>
   </td></tr>
 </table>
@@ -238,7 +239,7 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
     `${c.labels.services}: ${services.map((s) => `${s.name} (${s.duration}, ${s.price})`).join(', ')}`,
     `${c.labels.duration}: ${c.min(d.duration)}`,
     `${c.labels.total}: ${money(d.price)} — ${c.cash}`,
-    `${c.labels.location}: ${address}`,
+    `${c.labels.location}: ${address ? `${address} — ` : ''}${mapUrl}`,
     '',
     `${c.manage}: ${d.manageUrl}`,
     c.manageNote,

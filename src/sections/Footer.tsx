@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { LocationLink } from '../components/LocationLink'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUp, Check } from 'lucide-react'
 import { gsap, useGSAP } from '../lib/gsap'
@@ -119,9 +120,7 @@ export function Footer() {
             </div>
             <div>
               <div className="label mb-2 text-paper/45">{t.contact.visit}</div>
-              <p>
-                {site.address.street}, {site.address.city}
-              </p>
+              <LocationLink />
             </div>
           </div>
         </div>

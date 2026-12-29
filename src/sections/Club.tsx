@@ -87,7 +87,7 @@ export function Club() {
                 />
               </div>
             </div>
-            <p className="label mt-3 text-ink/50">{t.club.floor(site.address.street)}</p>
+            <p className="label mt-3 text-ink/50">{t.club.floor(site.name)}</p>
           </div>
 
           <div className="flex flex-col justify-between gap-12 md:col-span-6 md:col-start-7">

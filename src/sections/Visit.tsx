@@ -6,13 +6,13 @@ import { SectionLabel } from '../components/SectionLabel'
 import { hours, site } from '../data/site'
 import { relativeDay, useI18n } from '../i18n'
 import { openStatus } from '../lib/schedule'
+import { LocationLink } from '../components/LocationLink'
 
 const order = [1, 2, 3, 4, 5, 6, 0] // Monday first
 
 export function Visit() {
   const root = useRef<HTMLElement>(null)
   const [now, setNow] = useState(() => new Date())
-  const [mapOn, setMapOn] = useState(false)
   const [faq, setFaq] = useState<number | null>(0)
   const { t, locale, fmt } = useI18n()
   useReveal(root)
@@ -24,7 +24,6 @@ export function Visit() {
 
   const status = openStatus(now)
   const today = now.getDay()
-  const q = encodeURIComponent(site.address.mapQuery)
   // weekday name for a 0–6 day index, in the active language (any date on that weekday works)
   const weekdayName = (d: number) => {
     const name = fmt.weekday(new Date(2024, 0, 7 + d))
@@ -44,7 +43,7 @@ export function Visit() {
             </h2>
             <div data-reveal="fade" className="mt-6 space-y-1 text-[0.95rem] text-paper/70">
               <p>
-                {site.address.street}, {site.address.city}
+                <LocationLink />
               </p>
               <a href={site.phoneHref} className="block text-lg font-semibold text-paper hover:underline">
                 {site.phone}
@@ -80,9 +79,10 @@ export function Visit() {
 
             <a
               data-reveal="fade"
-              href={`https://www.google.com/maps/dir/?api=1&destination=${q}`}
+              href={site.location.mapsUrl}
               target="_blank"
               rel="noreferrer"
+              data-testid="directions"
               className="group/btn mt-8 inline-flex h-11 items-center gap-2 rounded-full bg-paper pl-5 pr-1.5 text-sm font-medium text-ink transition-colors hover:bg-white"
             >
               {t.visit.directions}
@@ -93,22 +93,14 @@ export function Visit() {
           </div>
 
           <div className="relative min-h-[380px] border-t border-line lg:col-span-7 lg:min-h-full lg:border-l lg:border-t-0">
-            {mapOn ? (
-              <iframe
-                title={t.visit.mapTitle(site.address.mapQuery)}
-                src={`https://maps.google.com/maps?q=${q}&z=16&output=embed`}
-                className="absolute inset-0 h-full w-full grayscale invert-[0.9] contrast-[0.9]"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-              />
-            ) : (
-              <button type="button" onClick={() => setMapOn(true)} className="group absolute inset-0 h-full w-full overflow-hidden" aria-label={t.visit.loadMap}>
-                <StreetMap transit={`${t.visit.tram} · ${site.address.transitStop}`} />
-                <span className="label absolute bottom-4 right-4 rounded-full border border-line bg-ink/80 px-3 py-2 text-paper/60 backdrop-blur transition-colors group-hover:text-paper">
-                  {t.visit.tapMap}
-                </span>
-              </button>
-            )}
+            {/* No real map is embedded: without verified coordinates it could show the wrong place.
+                The card opens the official Apple Maps location instead. */}
+            <a href={site.location.mapsUrl} target="_blank" rel="noreferrer" className="group absolute inset-0 h-full w-full overflow-hidden" aria-label={t.visit.loadMap} data-testid="map-card">
+              <StreetMap />
+              <span className="label absolute bottom-4 right-4 rounded-full border border-line bg-ink/80 px-3 py-2 text-paper/60 backdrop-blur transition-colors group-hover:text-paper">
+                {t.visit.tapMap}
+              </span>
+            </a>
           </div>
         </div>
 
@@ -162,13 +154,13 @@ export function Visit() {
   )
 }
 
-/** Stylised street map: a lightweight placeholder until the visitor asks for Google Maps. */
-function StreetMap({ transit }: { transit: string }) {
+/** Decorative, stylised map graphic (not a real map of the area). */
+function StreetMap() {
   return (
     <svg className="absolute inset-0 h-full w-full text-paper" preserveAspectRatio="xMidYMid slice" viewBox="0 0 800 560" aria-hidden>
       <rect width="800" height="560" fill="#101012" />
       <g fill="none" stroke="currentColor" strokeLinecap="round">
-        {/* canals */}
+        {/* wide roads */}
         <path d="M-40 140 C 220 90, 520 120, 860 60" strokeWidth="26" opacity="0.06" />
         <path d="M-40 470 C 260 420, 560 470, 860 400" strokeWidth="26" opacity="0.06" />
         {/* streets */}
@@ -178,24 +170,14 @@ function StreetMap({ transit }: { transit: string }) {
         {[90, 250, 430, 610, 740].map((x, i) => (
           <path key={x} d={`M${x} -20 L ${x + 110} 580`} strokeWidth={i === 2 ? 12 : 5} opacity={i === 2 ? 0.14 : 0.08} />
         ))}
-        {/* walking route */}
-        <path d="M200 430 C 300 400, 360 360, 470 300" strokeWidth="2.5" strokeDasharray="2 9" opacity="0.8" />
       </g>
-      {/* transit stop */}
-      <g transform="translate(200 430)">
-        <circle r="13" fill="none" stroke="currentColor" strokeWidth="2" />
-        <circle r="4" fill="currentColor" />
-      </g>
-      <text x="222" y="466" fill="currentColor" opacity="0.55" fontFamily="JetBrains Mono, monospace" fontSize="13" letterSpacing="1">
-        {transit.toUpperCase()}
-      </text>
       {/* shop */}
       <g transform="translate(470 300)">
         <circle r="34" fill="currentColor" opacity="0.08" />
         <circle r="9" fill="currentColor" />
       </g>
       <text x="492" y="290" fill="currentColor" fontFamily="JetBrains Mono, monospace" fontSize="13" letterSpacing="1">
-        {site.short} · {site.address.street.toUpperCase()}
+        {site.name.toUpperCase()}
       </text>
     </svg>
   )

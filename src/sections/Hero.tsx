@@ -5,7 +5,6 @@ import { useBooking } from '../context/booking'
 import { Img } from '../components/Img'
 import { Wordmark } from '../components/Logo'
 import { Button } from '../components/Button'
-import { site } from '../data/site'
 import { nextFreeChair, openStatus } from '../lib/schedule'
 import { scrollToId } from '../lib/scroll'
 import { relativeDay, useI18n } from '../i18n'
@@ -79,7 +78,7 @@ export function Hero() {
           <div className="mb-6 flex flex-col gap-5 md:mb-8 md:flex-row md:items-end md:justify-between">
             <div className="max-w-sm">
               <p data-hero-fade className="text-[0.95rem] leading-relaxed text-paper/70">
-                {t.hero.intro(site.address.street)} <b className="font-semibold text-paper">{t.hero.introBold}</b>
+                {t.hero.intro} <b className="font-semibold text-paper">{t.hero.introBold}</b>
               </p>
               <div data-hero-fade className="mt-5 flex flex-wrap gap-2">
                 <Button onClick={open} variant="light">

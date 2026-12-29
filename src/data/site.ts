@@ -1,6 +1,6 @@
 /**
- * All business details live here. The address, phone and email are
- * PLACEHOLDERS carried over from the template — replace them with Yusuf
+ * All business details live here. The location is the official Apple Maps
+ * link. The phone number is still a PLACEHOLDER carried over from the template — replace them with Yusuf
  * Barber's real details before going live. The social profiles are real.
  * Ratings are not set here: they come from approved, verified reviews.
  */
@@ -17,13 +17,19 @@ export const site = {
   phone: '+31 20 123 4567',
   phoneHref: 'tel:+31201234567',
   email: 'halidijakup@icloud.com',
-  address: {
-    street: 'Kerkstraat 118',
-    city: '1017 GP Amsterdam',
-    country: 'Netherlands',
-    mapQuery: 'Kerkstraat 118, Amsterdam',
-    /** Nearest public transport stop, used on the map card (placeholder) */
-    transitStop: 'Prinsengracht',
+  /**
+   * THE official business location — the only place it is defined. The website
+   * (Find us, footer, menu), the booking confirmation e-mail and every directions
+   * link use these values.
+   * `mapsUrl` is the exact Apple Maps link supplied by Yusuf Barber.
+   * `address` is null on purpose: the street address could not be verified from
+   * that link, so no address is shown — only a working "Open in Apple Maps" link.
+   * Set it to the exact postal address once it is confirmed (it will then be
+   * shown everywhere automatically).
+   */
+  location: {
+    mapsUrl: 'https://maps.apple/p/br4HFrJd80pVoX',
+    address: null as string | null,
   },
   /** Official profiles (exact URLs from Yusuf Barber). */
   socials: [

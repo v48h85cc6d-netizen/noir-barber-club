@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LocationLink } from './LocationLink'
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from 'motion/react'
 import { navLinks, site } from '../data/site'
 import { Wordmark } from './Logo'
@@ -182,9 +183,7 @@ export function Nav() {
               </button>
               <a href={site.phoneHref}>{site.phone}</a>
               <a href={`mailto:${site.email}`}>{site.email}</a>
-              <span>
-                {site.address.street}, {site.address.city}
-              </span>
+              <LocationLink />
             </motion.div>
           </motion.div>
         )}

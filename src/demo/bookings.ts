@@ -194,17 +194,25 @@ export function nextFreeChair(now = new Date()) {
 
 /* ———————————————————————— customers ———————————————————————— */
 
+/** Digits only; "00" international prefix and the "(0)" trunk zero written after a country code are dropped. */
 export const phoneDigits = (p: string) => {
-  let x = p.replace(/\D/g, '')
+  let x = p.replace(/\(\s*0\s*\)/g, '').replace(/\D/g, '')
   if (x.startsWith('00')) x = x.slice(2)
   return x
 }
-/** Same phone, written with or without the country code / leading zero. */
+/**
+ * Same phone, written with or without the country code / leading zero, spaces,
+ * dashes or brackets: "+389 70 555 111" = "0038970555111" = "070 555 111".
+ * The shorter number must still have at least 8 digits, so a few trailing
+ * digits never match on their own.
+ */
 export function samePhone(a: string, b: string) {
   const x = phoneDigits(a).replace(/^0+/, '')
   const y = phoneDigits(b).replace(/^0+/, '')
   if (x.length < 6 || y.length < 6) return false
-  return x === y || (x.length > y.length ? x.endsWith(y) : y.endsWith(x))
+  if (x === y) return true
+  const [long, short] = x.length > y.length ? [x, y] : [y, x]
+  return short.length >= 8 && long.length - short.length <= 3 && long.endsWith(short)
 }
 
 export const NAME_MAX = 40
@@ -213,12 +221,12 @@ export interface CustomerDetails {
   firstName: string
   lastName: string
   phone: string
-  /** required for online bookings (confirmation email), optional for the shop's own bookings */
+  /** optional, only for the shop's own records — online bookings never ask for it */
   email?: string
 }
 export const EMAIL_MAX = 120
 export const isCustomerEmail = (e: string) => e.trim().length <= EMAIL_MAX && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:.]{2,}$/.test(e.trim())
-export function validateDetails(c: CustomerDetails, opts: { requireEmail?: boolean } = {}): Partial<Record<DetailsField, 'required' | 'invalid'>> {
+export function validateDetails(c: CustomerDetails): Partial<Record<DetailsField, 'required' | 'invalid'>> {
   const out: Partial<Record<DetailsField, 'required' | 'invalid'>> = {}
   // letters only, and nothing that looks like a web address (the same rule as the email function)
   const name = (v: string) => /^[\p{L}][\p{L}\p{M}' .-]*$/u.test(v.trim()) && v.trim().length <= NAME_MAX && !/\p{L}\.\p{L}{2,}/u.test(v) && v.trim().split(/\s+/).length <= 4
@@ -229,9 +237,7 @@ export function validateDetails(c: CustomerDetails, opts: { requireEmail?: boole
   if (!c.phone.trim()) out.phone = 'required'
   else if (!isPhone(c.phone)) out.phone = 'invalid'
   const email = c.email?.trim() ?? ''
-  if (!email) {
-    if (opts.requireEmail) out.email = 'required'
-  } else if (!isCustomerEmail(email)) out.email = 'invalid'
+  if (email && !isCustomerEmail(email)) out.email = 'invalid'
   return out
 }
 
@@ -259,7 +265,7 @@ export interface BookingRequest extends CustomerDetails {
   date: string // yyyy-mm-dd
   time: string // HH:MM
   note?: string
-  /** language the customer is using (confirmation email language) */
+  /** language the customer is using */
   lang?: string
 }
 
@@ -287,7 +293,9 @@ export function createBooking(req: BookingRequest, now = new Date()): Promise<Bo
 }
 
 function createBookingNow(req: BookingRequest, now: Date): BookingResult {
-  if (Object.keys(validateDetails(req, { requireEmail: true })).length) return { ok: false, error: 'invalid_details' }
+  // name, surname and phone only: no email is needed (and none is stored from online bookings)
+  const person = { firstName: req.firstName, lastName: req.lastName, phone: req.phone }
+  if (Object.keys(validateDetails(person)).length) return { ok: false, error: 'invalid_details' }
   if (!req.serviceIds.length) return { ok: false, error: 'no_services' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(req.date) || !/^\d{2}:\d{2}$/.test(req.time)) return { ok: false, error: 'invalid' }
 
@@ -304,7 +312,7 @@ function createBookingNow(req: BookingRequest, now: Date): BookingResult {
     if (verdict !== 'ok') return { ok: false, error: verdict }
 
     const stamp = now.toISOString()
-    const client = findOrCreateClient(d, req, stamp)
+    const client = findOrCreateClient(d, person, stamp)
     const ref = newRef(d)
     const code = randomCode(6)
     const appointment: Appointment = {
@@ -331,15 +339,37 @@ function createBookingNow(req: BookingRequest, now: Date): BookingResult {
   })
 }
 
-/* ———————————————————————— manage a booking (no account) ———————————————————————— */
+/* ———————————————————————— my appointments (no account, no code) ———————————————————————— */
 
-/** Proof that the visitor owns the booking: the phone number used, or the private manage code. */
-export type Proof = { phone: string } | { code: string }
+/** The customer's own details: first name, last name and the phone number used for booking. */
+export interface Person {
+  firstName: string
+  lastName: string
+  phone: string
+}
+
+/** Proof that the visitor owns a booking: their name + phone, or (internally) the private manage code. */
+export type Proof = { person: Person } | { code: string }
+
+/** Names compared without case, accents or extra spaces ("Çelik" = "celik"). */
+export const normName = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('en')
+
+/** All three must match: first name, last name and phone (with or without country code / spaces). */
+export function personMatches(c: Pick<Client, 'firstName' | 'lastName' | 'phone'> | undefined, p: Person) {
+  return !!c && samePhone(c.phone, p.phone) && normName(c.firstName) === normName(p.firstName) && normName(c.lastName) === normName(p.lastName)
+}
 
 /** What a customer may see of their booking — nothing about other people. */
 export interface CustomerView {
-  /** internal id (used to show / resend the confirmation email) */
+  /** internal id */
   id: string
+  /** internal booking number (never needed by the customer) */
   ref: string
   status: AppointmentStatus
   start: string
@@ -354,13 +384,12 @@ export interface CustomerView {
   cancelledBy?: 'customer' | 'owner' | 'barber'
 }
 
-/** The appointment behind a reference, if the proof (phone or manage code) matches; otherwise null. */
-export function verifyProof(d: DemoData, ref: string, proof: Proof): Appointment | null {
-  const a = d.appointments.find((x) => x.ref === normRef(ref))
+/** The appointment with this id, only if the proof matches its customer; otherwise null. */
+export function verifyProof(d: DemoData, id: string, proof: Proof): Appointment | null {
+  const a = d.appointments.find((x) => x.id === id)
   if (!a) return null
   if ('code' in proof) return a.manageHash && a.manageHash === manageHash(a.ref, proof.code) ? a : null
-  const c = d.clients.find((x) => x.id === a.clientId)
-  return c && proof.phone.trim() && samePhone(c.phone, proof.phone) ? a : null
+  return personMatches(d.clients.find((x) => x.id === a.clientId), proof.person) ? a : null
 }
 
 export function customerCanCancel(a: Appointment, d: DemoData, now = new Date()) {
@@ -388,20 +417,66 @@ function view(d: DemoData, a: Appointment, now: Date): CustomerView {
   }
 }
 
-/** Same answer for an unknown reference and a wrong phone/code, so references cannot be probed. */
-export function findBooking(ref: string, proof: Proof, now = new Date()): CustomerView | null {
+/* —— search limit (demo: per browser; Phase 2: per IP on the server) —— */
+export const LOOKUP_LIMIT = 8
+export const LOOKUP_WINDOW_MS = 10 * 60_000
+const LOOKUPS = 'yb.lookups'
+function recentLookups(now: number): number[] {
+  try {
+    const list = JSON.parse(window.localStorage.getItem(LOOKUPS) ?? '[]') as number[]
+    return Array.isArray(list) ? list.filter((t) => typeof t === 'number' && now - t < LOOKUP_WINDOW_MS) : []
+  } catch {
+    return []
+  }
+}
+function noteLookup(list: number[], now: number) {
+  try {
+    window.localStorage.setItem(LOOKUPS, JSON.stringify([...list, now]))
+  } catch {
+    /* storage blocked */
+  }
+}
+
+export type LookupResult = { ok: true; appointments: CustomerView[] } | { ok: false; error: 'invalid' | 'rate_limited' }
+
+/**
+ * "My appointments": every appointment of the customer whose first name, last
+ * name AND phone match (no reference, no code, no email). A wrong name, a wrong
+ * phone or an unknown customer all give the same empty answer, so the search
+ * does not reveal whether a phone number is known. At most LOOKUP_LIMIT
+ * searches per 10 minutes.
+ */
+export function findMyAppointments(p: Person, now = new Date(), opts: { live?: boolean } = {}): LookupResult {
+  const person = { firstName: p.firstName ?? '', lastName: p.lastName ?? '', phone: p.phone ?? '' }
+  const bad = validateDetails(person)
+  if (bad.firstName || bad.lastName || bad.phone) return { ok: false, error: 'invalid' }
+  const t = now.getTime()
+  // a live refresh of a list already found (same details) is not a new search
+  if (!opts.live) {
+    const recent = recentLookups(t)
+    if (recent.length >= LOOKUP_LIMIT) return { ok: false, error: 'rate_limited' }
+    noteLookup(recent, t)
+  }
   const d = readDb()
-  const a = verifyProof(d, ref, proof)
+  const ids = new Set(d.clients.filter((c) => personMatches(c, person)).map((c) => c.id))
+  const list = d.appointments.filter((a) => ids.has(a.clientId)).map((a) => view(d, a, now))
+  return { ok: true, appointments: list }
+}
+
+/** One appointment, if the proof matches (re-read live after changes at the shop). */
+export function findBooking(id: string, proof: Proof, now = new Date()): CustomerView | null {
+  const d = readDb()
+  const a = verifyProof(d, id, proof)
   return a ? view(d, a, now) : null
 }
 
 export type CancelResult = { ok: true; view: CustomerView } | { ok: false; error: 'not_found' | 'too_late' | 'already_cancelled' }
 
-/** The customer cancels their own booking. The whole reserved time becomes free again immediately. */
-export function cancelByCustomer(ref: string, proof: Proof, now = new Date()): Promise<CancelResult> {
+/** The customer cancels their own booking (name + phone checked again here). The time becomes free immediately. */
+export function cancelByCustomer(id: string, proof: Proof, now = new Date()): Promise<CancelResult> {
   return withBookingLock(() =>
     updateDb<CancelResult>((d) => {
-      const a = verifyProof(d, ref, proof)
+      const a = verifyProof(d, id, proof)
       if (!a) return { ok: false, error: 'not_found' }
       if (a.status === 'cancelled') return { ok: false, error: 'already_cancelled' }
       if (!customerCanCancel(a, d, now)) return { ok: false, error: 'too_late' }
@@ -414,36 +489,4 @@ export function cancelByCustomer(ref: string, proof: Proof, now = new Date()): P
       return { ok: true, view: view(d, a, now) }
     }),
   )
-}
-
-/* ———————————————————————— bookings remembered on this device ———————————————————————— */
-
-const MINE = 'yb.my-bookings'
-export interface MyBooking {
-  ref: string
-  code: string
-  start: string
-}
-export function myBookings(): MyBooking[] {
-  try {
-    const list = JSON.parse(window.localStorage.getItem(MINE) ?? '[]') as MyBooking[]
-    return Array.isArray(list) ? list : []
-  } catch {
-    return []
-  }
-}
-export function rememberBooking(b: MyBooking) {
-  try {
-    const list = [b, ...myBookings().filter((x) => x.ref !== b.ref)].slice(0, 10)
-    window.localStorage.setItem(MINE, JSON.stringify(list))
-  } catch {
-    /* storage blocked: the customer still has the reference and code on screen */
-  }
-}
-export function forgetBooking(ref: string) {
-  try {
-    window.localStorage.setItem(MINE, JSON.stringify(myBookings().filter((x) => x.ref !== ref)))
-  } catch {
-    /* ignore */
-  }
 }

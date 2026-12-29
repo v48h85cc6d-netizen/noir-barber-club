@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
 import { ArrowRight, Check, Loader2 } from 'lucide-react'
 
-export type SlideResult = { ok: true; ref: string } | { ok: false }
+export type SlideResult = { ok: true } | { ok: false }
 
 /**
  * iPhone-style "slide to confirm". Drag the round handle from left to right;
@@ -38,7 +38,6 @@ export function SlideToConfirm({
   const handle = useRef<HTMLDivElement>(null)
   const [max, setMax] = useState(0)
   const [phase, setPhase] = useState<'idle' | 'busy' | 'done'>('idle')
-  const [ref, setRef] = useState('')
   const [shake, setShake] = useState(0)
   const locked = useRef(false)
   const drag = useRef<{ id: number; startX: number; startPos: number } | null>(null)
@@ -82,7 +81,6 @@ export function SlideToConfirm({
       r = { ok: false }
     }
     if (r.ok) {
-      setRef(r.ref)
       setPhase('done')
       return // stays locked: a confirmed booking cannot be submitted again
     }
@@ -170,8 +168,7 @@ export function SlideToConfirm({
             className="pointer-events-none absolute inset-0 flex flex-col items-start justify-center pl-5 pr-16 leading-tight"
             data-testid="slide-done"
           >
-            <span className="label text-[0.68rem] text-[#9fe0bd]">{doneLabel}</span>
-            <span className="font-mono text-[0.95rem] font-semibold tracking-wider text-paper">{ref}</span>
+            <span className="text-[0.95rem] font-semibold text-[#9fe0bd]">{doneLabel}</span>
           </motion.span>
         )}
 
@@ -183,7 +180,7 @@ export function SlideToConfirm({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={done ? 100 : ariaNow}
-          aria-valuetext={done ? `${doneLabel} ${ref}` : phase === 'busy' ? busyLabel : label}
+          aria-valuetext={done ? doneLabel : phase === 'busy' ? busyLabel : label}
           aria-describedby="slide-key-hint"
           aria-disabled={disabled || phase !== 'idle'}
           onPointerDown={onPointerDown}
@@ -213,7 +210,7 @@ export function SlideToConfirm({
         {keyHint}
       </span>
       <span className="sr-only" role="status" aria-live="polite">
-        {phase === 'busy' ? busyLabel : done ? `${doneLabel} ${ref}` : ''}
+        {phase === 'busy' ? busyLabel : done ? doneLabel : ''}
       </span>
     </motion.div>
   )

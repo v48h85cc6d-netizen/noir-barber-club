@@ -2,7 +2,7 @@
 
 A barbershop website with guest online booking, an owner dashboard for Yusuf, and a barber dashboard for Besir. Five languages: Shqip, Македонски, Türkçe, English, Deutsch.
 
-> **Phase 1 is a frontend demo.** All data (bookings, customers, payments, schedules) is kept **in the visitor's browser** (`localStorage`) and is not shared between devices. The one exception is the **booking confirmation email**, which a server function sends (see below). Phase 2 connects Supabase. See [docs/PHASE2_SUPABASE.md](docs/PHASE2_SUPABASE.md).
+> **Phase 1 is a frontend demo.** All data (bookings, customers, payments, schedules) is kept **in the visitor's browser** (`localStorage`) and is not shared between devices. Bookings ask for **no email** and no confirmation email is sent. Phase 2 connects Supabase. See [docs/PHASE2_SUPABASE.md](docs/PHASE2_SUPABASE.md).
 
 ## Install and start
 
@@ -17,7 +17,7 @@ npm test           # rule tests: booking, availability, cancellation, revenue, p
 npm run lint       # oxlint
 ```
 
-The website needs no environment variables. Only the email function reads server-side variables (`RESEND_API_KEY`, optional `EMAIL_FROM` / `EMAIL_FROM_NAME`), set in **Netlify → Site configuration → Environment variables**, never in the code. `.env.example` lists the names with placeholders only. Under `npm run dev` / `npm run preview` there is no function, so the booking honestly shows “email not set up”; `netlify dev` runs it locally.
+The website needs no environment variables. Only the (now optional, unused by the booking flow) email function reads server-side variables (`RESEND_API_KEY`, optional `EMAIL_FROM` / `EMAIL_FROM_NAME`), set in **Netlify → Site configuration → Environment variables**, never in the code. `.env.example` lists the names with placeholders only.
 
 ## Pages
 
@@ -25,7 +25,7 @@ The website needs no environment variables. Only the email function reads server
 | --- | --- |
 | `/` | Website (hero, about, booking, barbers, services, gallery, reviews, visit, contact) |
 | `/?book=1` | Opens the booking panel |
-| `/?manage` or `/?manage=YB-XXXXXXXX` | Opens “My booking” (find / cancel a booking) |
+| `/?manage` | Opens “My appointments” (find / cancel with first name, last name and phone). Old links with `=YB-…` still open it; the reference is ignored |
 | `/?lang=sq` · `mk` · `tr` · `en` · `de` | Opens the site in that language |
 | `/login` | Staff sign-in (Yusuf and Besir), with *Remember me*. `/staff-login` redirects here |
 | `/admin/owner/…` | Owner dashboard (Yusuf) |
@@ -72,25 +72,26 @@ Customers have **no account, login or password**.
 Face Mask and Waxing have no duration, as specified. They are shown on the site but **cannot be booked online until Yusuf sets a duration** in *Dashboard → Services*.
 
 **Booking (no account)**
-1. Your details: first name, last name, phone, **email** (validated)
+1. Your details: first name, last name, phone (validated). **No email** is asked
 2. Services: multi-select, with the total price and duration calculated automatically
 3. Barber: Yusuf or Besir
 4. Date and time: only free times are offered
 5. Summary → **Slide to Confirm Booking** (see below)
-6. Confirmation with a unique reference (`YB-XXXXXXXX`) and a private 6-character manage code, then the confirmation email is sent
+6. Confirmation screen with the booking details and the hint: to view or cancel later, open *My appointments* and enter first name, last name and phone. No reference or code is shown (a reference `YB-XXXXXXXX` still exists internally for the shop)
 
-**Slide to confirm** (`src/booking/SlideToConfirm.tsx`) — the last step uses an iPhone-style slider instead of a button. Drag the round handle to the right (touch, mouse or trackpad). It submits only past 88 % of the track and springs back if released earlier. Once it passes, the control locks, shows a spinner while the booking is saved, and only after a successful save shows a check, **BOOKING CONFIRMED** and the reference, then the confirmation screen. If saving fails (for example the time was just taken), no success is shown: the slider shakes, springs back, an error explains why, and it can be tried again. A finished slider cannot submit a second time, and the booking itself is protected against duplicates by the lock described below. Keyboard: Tab to the handle, then Enter / Space (or → / End) confirms. Screen readers hear it as a slider with a hint. Tested in Chromium with desktop mouse, iPhone 13 and Pixel 7 touch emulation, and the keyboard. Not tested on a physical iPhone or Android phone.
+**Slide to confirm** (`src/booking/SlideToConfirm.tsx`) — the last step uses an iPhone-style slider instead of a button. Drag the round handle to the right (touch, mouse or trackpad). It submits only past 88 % of the track and springs back if released earlier. Once it passes, the control locks, shows a spinner while the booking is saved, and only after a successful save shows a check and **BOOKING CONFIRMED**, then the confirmation screen. If saving fails (for example the time was just taken), no success is shown: the slider shakes, springs back, an error explains why, and it can be tried again. A finished slider cannot submit a second time, and the booking itself is protected against duplicates by the lock described below. Keyboard: Tab to the handle, then Enter / Space (or → / End) confirms. Screen readers hear it as a slider with a hint. Tested in Chromium with desktop mouse, iPhone 13 and Pixel 7 touch emulation, and the keyboard. Not tested on a physical iPhone or Android phone.
 
-**Confirmation email** — after the booking is saved (never before), the site calls the server function `netlify/functions/booking-confirmation.mts` (`POST /api/booking-confirmation`). It sends “Your Booking Is Confirmed — YUSUF BARBER” through **Resend**, in the language the booking was made in (sq, mk, tr, en, de). The email contains the greeting with the first name, the reference, name, date, time, barber, services, total duration, total price, location, and a *View or manage booking* button.
-- The API key stays on the server (`Netlify.env`). It never appears in the website bundle, the logs or the repository.
-- **No duplicates:** one confirmation per reference (Netlify Blobs) plus the Resend `Idempotency-Key`. A resend is possible from the confirmation screen, *My booking* and the owner's appointment sheet, at most 3 times, 60 s apart. Limits are 20 requests per IP and 6 per recipient per hour, same-origin only, and the body is limited to 4 KB.
-- **Honest status:** the booking stays saved whatever happens to the email. The customer sees *sent* only when Resend accepted it, *failed* with a retry button, or *not set up* when no key is configured. The status is stored on the appointment (`mail`) and shown to Yusuf and Besir.
-- **The sender domain must be verified in Resend**, otherwise Resend refuses the email (the site then shows *failed*). Default sender: `YUSUF BARBER <projects@veltri-x-agency.com>`; override with `EMAIL_FROM` / `EMAIL_FROM_NAME`.
-- **Phase 1 limitation:** the bookings live in the browser, so the function cannot look the booking up. It sends what the site gives it. This is limited by strict validation, a fixed template (no free text), the rate limits and the origin check. In Phase 2 the function reads the booking from Supabase by id instead.
+**Confirmation email: no longer sent.** The booking form does not ask for an email, so the site does not call `netlify/functions/booking-confirmation.mts` any more. The function and its 63 tests stay in the project (server side, Resend key only in Netlify environment variables). The owner's appointment sheet shows the email panel and *resend* button only for older bookings that already have an email address. The function can be removed in Phase 2 if it stays unused.
 
 Free times respect shop hours (Mon–Sat 09:00–20:00, Sunday closed), each barber's own hours, weekly breaks, blocked days or times, existing appointments and the total duration. Times are offered in 15-minute steps, from 30 minutes ahead, for up to 21 days. Double bookings are prevented: every write re-checks the time inside a lock (`navigator.locks`, which also covers several tabs). If two people pick the same time, the second one is refused.
 
-**Managing a booking (no account)** — *My booking* in the menu. Enter the reference plus the phone number used, or the manage code. Bookings made on this device are listed automatically. Customers can cancel online until the appointment starts (configurable). The time is released immediately, and who cancelled and when is recorded.
+**My appointments (no account, no code, no email)** — *My appointments* in the menu (and *View my appointments* on the confirmation screen). The customer enters **first name, last name and phone number** and taps *Find my appointments*. All three must match:
+- names are compared without case, accents or extra spaces (`ilir` = `Ilír`);
+- phones are normalised: `+389 70 555 111`, `0038970555111`, `070 555 111`, `(070) 555-111` and `+389 (0)70 555 111` are the same number. A few trailing digits never match on their own.
+
+The list shows that customer's appointments grouped into *Upcoming*, *Past* (completed / missed) and *Cancelled*, each with name, date, time, barber, services, duration, price and status. *Cancel booking* appears only when the shop's cancellation rule allows it (Owner → Settings, `cancellationHours`, default 0 h = until the start); name + phone are checked again inside the cancel itself. The time is released immediately, and who cancelled and when is recorded.
+
+Protection in the demo: a wrong name, a wrong phone and an unknown person all get the same *No appointments found* answer (nothing reveals whether a phone number is known); at most 8 searches per 10 minutes per browser; the result holds no phone, email, ids or secrets. **This lookup runs in the browser on that browser's demo data** — a customer can only find bookings made in the same browser until Phase 2 moves it to a server function (`find_my_appointments`, see `docs/PHASE2_SUPABASE.md`).
 
 **Owner dashboard (Yusuf)**
 - **Overview:** today's availability at a glance (online bookings, Yusuf ON/OFF, Besir ON/OFF), the **day schedule** first, then a compact list (next 3, *View all appointments* / *Show less*), then paid, unpaid, scheduled, cancelled, Yusuf's, Besir's and the total business revenue (today / week / month).
@@ -136,7 +137,7 @@ The visitor's choice is remembered (`localStorage` key `yb.locale`). Each staff 
 | --- | --- | --- |
 | Website, design, 5 languages | ✅ Fully working | — |
 | Booking flow, totals, availability, no double booking | ✅ Working **inside one browser** | Shared database so all customers and devices see the same calendar |
-| Reference + phone / code lookup and cancellation | ✅ Working inside one browser | Server-side lookup (customers on other devices) |
+| My appointments: lookup by first name + last name + phone, cancellation | ✅ Working inside one browser (rate limit per browser) | Server function + `find_my_appointments` RPC, rate limit per IP (customers on other devices) |
 | Dashboards, schedules, services, cash, daily closing, finances | ✅ Working on the demo data in this browser | Real persistence; Yusuf and Besir on their own phones see the same data |
 | Customer reviews (submit without booking code, moderate, averages) | ✅ Working inside one browser | `reviews` table + `submit_review` behind a server function with CAPTCHA and IP rate limit + RLS (drafted, not run). **Until then a review written on one device is not seen on others** |
 | Availability (No bookings, barber ON/OFF) | ✅ Working inside one browser: the customer calendar and the booking function honour it | `availability_rules` table + RLS + checks in `create_booking` (drafted, not run). **Until then a rule set on Yusuf's phone does not reach customers on other devices** |
@@ -144,7 +145,7 @@ The visitor's choice is remembered (`localStorage` key `yb.locale`). Each staff 
 | Staff login, Remember me, Logout | ⚠️ Demo only (not secure): the policy and flows work | Supabase Auth (same policy, real tokens) |
 | Besir sees only his own data / cannot change availability or close the day | ✅ Data is filtered **before** it reaches his screen and every action re-checks the role (not just hidden buttons) — but it all runs in the browser, so it is **not real security** | Enforced in the database with **Row Level Security** (policies drafted in `docs/phase2-schema.sql`, not run or tested) |
 | Contact form | ⚠️ Shows a confirmation only, nothing is sent | Server function / email |
-| Booking confirmation email | ✅ Sent by a server function via Resend (needs a verified sender domain) | Function reads the booking from Supabase instead of the request |
+| Booking confirmation email | ➖ Removed from the booking flow (no email is asked). Function kept, used only by the owner's resend for old bookings with an email | Optional |
 | SMS confirmations | ❌ Not built | Optional, Phase 2+ |
 | Instagram / TikTok | ✅ Links to the official profiles (footer + *Follow our work*) | — |
 
@@ -162,7 +163,7 @@ Clearing browser data, or switching browser or device, starts again from the sam
 src/
   App.tsx, main.tsx          website + routing (/admin and /staff-login load lazily)
   sections/                  website sections (unchanged design)
-  booking/                   booking panel, steps, summary, "My booking"
+  booking/                   booking panel, steps, summary, "My appointments"
   context/booking.tsx        booking state
   demo/                      demo "backend": db.ts (localStorage + lock), bookings.ts (availability,
                              create, find, cancel), auth.ts (demo staff login)

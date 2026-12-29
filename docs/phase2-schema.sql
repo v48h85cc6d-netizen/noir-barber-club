@@ -37,7 +37,9 @@ create table services (
 create table customers (
   id uuid primary key default gen_random_uuid(),
   first_name text not null, last_name text not null,
-  phone text not null unique,                 -- normalised (+389…)
+  phone text not null,                        -- as entered
+  -- one person = same name + same phone (two family members may share a phone)
+  -- phone_norm / first_norm / last_norm: see "My appointments" below
   notes text, created_at timestamptz not null default now()
 );
 
@@ -112,8 +114,9 @@ create view revenue with (security_invoker = true) as
 
 -- ——— public RPCs (to be written in Phase 2) ———
 -- available_slots(barber_id, day, service_ids[])  → free start times only
--- create_booking(first, last, phone, service_ids[], barber_id, day, time) → ref + manage code
--- find_booking(ref, phone | code)  /  cancel_booking(ref, phone | code)   (rate-limited)
+-- create_booking(first, last, phone, service_ids[], barber_id, day, time) → ok (no email asked)
+-- find_my_appointments(first, last, phone) / cancel_my_appointment(id, first, last, phone)
+--   → see "My appointments" at the end of this file (no reference, no code, no email)
 
 
 -- =====================================================================================
@@ -317,3 +320,113 @@ $$;
 -- cannot bypass the calendar:  if is_off(null, v_day) then raise exception 'no_bookings'; end if;
 --                              if is_off(p_barber, v_day) then raise exception 'barber_off'; end if;
 -- Changing rules never touches existing appointments.
+
+
+-- =====================================================================================
+-- ADDED: "My appointments" — lookup by first name + last name + phone (DRAFT — not run)
+-- No email, no booking reference, no account. `ref` stays as an internal id only.
+-- Only the Netlify function (service role, server side) calls these functions; the
+-- browser never queries tables and the anon role cannot execute them.
+-- =====================================================================================
+
+create extension if not exists unaccent;
+
+-- shop settings (one row); cancellation_hours = how long before the start a customer may still cancel online
+create table if not exists settings (
+  id boolean primary key default true check (id),
+  booking_window_days int not null default 21,
+  cancellation_hours int not null default 0 check (cancellation_hours between 0 and 72),
+  buffer_minutes int not null default 0
+);
+insert into settings default values on conflict do nothing;
+
+-- same rules as the demo (src/demo/bookings.ts: phoneDigits / samePhone / normName)
+create or replace function norm_phone(p text) returns text language sql immutable as $$
+  select regexp_replace(regexp_replace(regexp_replace(coalesce(p, ''), '\(\s*0\s*\)', '', 'g'), '\D', '', 'g'), '^(00)?0*', '')
+$$;
+create or replace function norm_name(n text) returns text language sql stable as $$
+  select lower(regexp_replace(trim(unaccent(coalesce(n, ''))), '\s+', ' ', 'g'))
+$$;
+
+alter table customers
+  add column phone_norm text generated always as (norm_phone(phone)) stored,
+  add column first_norm text, add column last_norm text;          -- set by create_booking via norm_name()
+create unique index customers_person on customers (phone_norm, first_norm, last_norm);
+create index customers_phone_norm on customers (phone_norm);
+-- the email column is optional and never filled from the public booking form
+alter table customers add column if not exists email text;
+
+-- abuse protection: who searched, when (IP hashed with a server secret; nothing else stored)
+create table lookup_attempts (
+  id bigserial primary key,
+  ip_hash text not null,
+  at timestamptz not null default now()
+);
+create index lookup_attempts_ip on lookup_attempts (ip_hash, at desc);
+alter table lookup_attempts enable row level security;               -- no policies: nobody but the service role
+
+-- Phone match: equal after normalising, or one ends with the other when the
+-- shorter has ≥ 8 digits and differs by ≤ 3 (country code written or not).
+create or replace function phone_matches(a text, b text) returns boolean language sql immutable as $$
+  select a = b or (least(length(a), length(b)) >= 8 and abs(length(a) - length(b)) <= 3
+                   and (right(a, length(b)) = b or right(b, length(a)) = a))
+$$;
+
+-- Returns only the matching person's appointments, and only customer-safe columns.
+-- A wrong name, a wrong phone or an unknown person all return an empty set (nothing revealed).
+-- At most 8 searches per IP per 10 minutes, and 200 per hour overall per IP block if wanted.
+create or replace function find_my_appointments(p_first text, p_last text, p_phone text, p_ip_hash text)
+returns table (id uuid, status appt_status, starts timestamptz, duration int, price int,
+               barber_name text, services text[], first_name text, last_name text,
+               can_cancel boolean, cancelled_by_role text)
+language plpgsql security definer set search_path = public as $$
+declare ph text := norm_phone(p_phone); f text := norm_name(p_first); l text := norm_name(p_last);
+begin
+  if length(f) < 1 or length(l) < 1 or length(ph) < 6 then raise exception 'invalid' using errcode = '22023'; end if;
+  if (select count(*) from lookup_attempts where ip_hash = p_ip_hash and at > now() - interval '10 minutes') >= 8 then
+    raise exception 'rate_limited' using errcode = 'P0429';
+  end if;
+  insert into lookup_attempts (ip_hash) values (p_ip_hash);
+  return query
+    select a.id, a.status, a.starts, a.duration, a.price, b.name,
+           array(select s.name from appointment_items i join services s on s.id = i.service_id where i.appointment_id = a.id),
+           c.first_name, c.last_name,
+           (a.status in ('booked', 'confirmed') and a.starts > now()
+             and a.starts - now() >= make_interval(hours => (select cancellation_hours from settings limit 1))),
+           a.cancelled_by_role
+    from customers c join appointments a on a.customer_id = c.id join barbers b on b.id = a.barber_id
+    where c.first_norm = f and c.last_norm = l and phone_matches(c.phone_norm, ph)
+    order by a.starts;
+end $$;
+
+-- Cancels only when the same three details match THIS appointment's customer, and only
+-- within the shop's cancellation rule. Re-checked inside the transaction (row lock).
+create or replace function cancel_my_appointment(p_id uuid, p_first text, p_last text, p_phone text, p_ip_hash text)
+returns text language plpgsql security definer set search_path = public as $$
+declare a appointments; c customers;
+begin
+  if (select count(*) from lookup_attempts where ip_hash = p_ip_hash and at > now() - interval '10 minutes') >= 8 then
+    return 'rate_limited';
+  end if;
+  select * into a from appointments where id = p_id for update;
+  select * into c from customers where id = a.customer_id;
+  if a.id is null or c.first_norm <> norm_name(p_first) or c.last_norm <> norm_name(p_last)
+     or not phone_matches(c.phone_norm, norm_phone(p_phone)) then
+    insert into lookup_attempts (ip_hash) values (p_ip_hash);       -- failed attempts count towards the limit
+    return 'not_found';
+  end if;
+  if a.status = 'cancelled' then return 'already_cancelled'; end if;
+  if a.status not in ('booked', 'confirmed') or a.starts <= now()
+     or a.starts - now() < make_interval(hours => (select cancellation_hours from settings limit 1)) then
+    return 'too_late';
+  end if;
+  update appointments set status = 'cancelled', cancelled_at = now(), cancelled_by_role = 'customer',
+         cancelled_by_name = c.first_name || ' ' || c.last_name, updated_at = now() where id = p_id;
+  return 'ok';
+end $$;
+
+revoke all on function find_my_appointments(text, text, text, text) from public, anon, authenticated;
+revoke all on function cancel_my_appointment(uuid, text, text, text, text) from public, anon, authenticated;
+grant execute on function find_my_appointments(text, text, text, text) to service_role;
+grant execute on function cancel_my_appointment(uuid, text, text, text, text) to service_role;
+-- old reference-based functions are not created any more (find_booking / cancel_booking)

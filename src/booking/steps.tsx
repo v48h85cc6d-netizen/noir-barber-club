@@ -31,20 +31,18 @@ function Thumb({ id, alt }: { id: string; alt: string }) {
 export function StepDetails({ showErrors }: { showErrors: boolean }) {
   const { state, dispatch } = useBooking()
   const { t } = useI18n()
-  const errors = validateDetails(state, { requireEmail: true })
-  const field = (k: 'firstName' | 'lastName' | 'phone' | 'email', type: string, autoComplete: string) => {
+  const errors = validateDetails(state)
+  const field = (k: 'firstName' | 'lastName' | 'phone', type: string, autoComplete: string) => {
     const err = showErrors ? errors[k] : undefined
     return (
       <label className="block">
         <span className="label text-paper/45">{t.steps.fields[k]}</span>
         <input
           type={type}
-          inputMode={k === 'phone' ? 'tel' : k === 'email' ? 'email' : undefined}
+          inputMode={k === 'phone' ? 'tel' : undefined}
           autoComplete={autoComplete}
           value={state[k]}
-          maxLength={k === 'phone' ? 22 : k === 'email' ? 120 : 40}
-          autoCapitalize={k === 'email' ? 'none' : undefined}
-          spellCheck={k === 'email' ? false : undefined}
+          maxLength={k === 'phone' ? 22 : 40}
           placeholder={t.steps.placeholders[k]}
           aria-invalid={err ? true : undefined}
           onChange={(e) => dispatch({ type: 'details', patch: { [k]: e.target.value } })}
@@ -60,10 +58,7 @@ export function StepDetails({ showErrors }: { showErrors: boolean }) {
         {field('firstName', 'text', 'given-name')}
         {field('lastName', 'text', 'family-name')}
       </div>
-      <div className="grid gap-5 sm:grid-cols-2">
-        {field('phone', 'tel', 'tel')}
-        {field('email', 'email', 'email')}
-      </div>
+      {field('phone', 'tel', 'tel')}
       <p className="rounded-lg border border-line bg-ash/40 p-4 text-xs leading-relaxed text-paper/55">
         <b className="text-paper/80">{t.steps.noAccountBold}</b> {t.steps.noAccount}
       </p>

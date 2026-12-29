@@ -4,9 +4,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { AlertCircle, ArrowRight, CalendarSearch, Info, Loader2, RotateCcw, X } from 'lucide-react'
 import { STEPS, detailsComplete, firstIncomplete, useBooking, type StepIndex } from '../context/booking'
 import { site } from '../data/site'
-import { createBooking, rememberBooking } from '../demo/bookings'
-import { sendConfirmation } from './mail'
-import { MailNotice } from './MailNotice'
+import { createBooking } from '../demo/bookings'
 import { SlideToConfirm, type SlideResult } from './SlideToConfirm'
 import { StepBarber, StepDateTime, StepDetails, StepServices } from './steps'
 import { SummaryRow, useSelection } from './Summary'
@@ -149,7 +147,6 @@ function BookingFlow() {
       firstName: state.firstName,
       lastName: state.lastName,
       phone: state.phone,
-      email: state.email,
       lang: locale,
       serviceIds: state.serviceIds,
       barberId: state.barberId!,
@@ -160,14 +157,12 @@ function BookingFlow() {
     setBusy(false)
     if (r.ok) {
       setError(null)
-      rememberBooking({ ref: r.appointment.ref, code: r.manageCode, start: r.appointment.start })
-      dispatch({ type: 'booked', booked: { id: r.appointment.id, ref: r.appointment.ref, code: r.manageCode } })
-      // the booking is saved: only now send the confirmation email (the outcome shows on the confirmation)
-      void sendConfirmation(r.appointment.id, r.manageCode)
+      // no email is sent: the customer finds the booking later with name + phone ("My appointments")
+      dispatch({ type: 'booked', booked: { id: r.appointment.id, ref: r.appointment.ref } })
       // let the slider finish its success animation before the confirmation screen
       setCelebrating(true)
       window.setTimeout(() => setCelebrating(false), 1600)
-      return { ok: true, ref: r.appointment.ref }
+      return { ok: true }
     }
     if (r.error === 'slot_taken' || r.error === 'too_soon') {
       // the time was taken meanwhile: back to the times, with the reason
@@ -209,7 +204,7 @@ function BookingFlow() {
         )}
         {done ? (
           <Confirmation
-            onManage={() => openManage(state.booked!.ref, state.booked!.code)}
+            onManage={() => openManage({ firstName: state.firstName, lastName: state.lastName, phone: state.phone })}
             onRestart={() => {
               setError(null)
               setShowErrors(false)
@@ -287,7 +282,6 @@ function Review({ onEdit }: { onEdit: (s: StepIndex) => void }) {
     <div>
       <div className="text-[0.95rem]">
         <SummaryRow label={r.name} value={sel.customerName || null} step={0} onEdit={onEdit} />
-        <SummaryRow label={r.email} value={state.email.trim() || null} step={0} onEdit={onEdit} />
         <SummaryRow label={r.phone} value={state.phone.trim() || null} step={0} onEdit={onEdit} />
         <SummaryRow label={r.services} value={sel.serviceNames.join(', ') || null} step={1} onEdit={onEdit} />
         <SummaryRow label={r.barber} value={sel.barber?.name ?? null} step={2} onEdit={onEdit} />
@@ -343,25 +337,9 @@ function Confirmation({ onRestart, onManage }: { onRestart: () => void; onManage
       <p className="mt-5 text-lg leading-snug">
         {t.panel.thanks(state.firstName.trim())} {t.panel.confirmLead}
       </p>
-      <div className="mt-6 grid grid-cols-2 gap-2">
-        <div className="rounded-xl border border-paper/25 bg-ash/50 p-4">
-          <div className="label text-paper/45">{t.panel.ref}</div>
-          <div className="mt-1.5 font-mono text-lg font-semibold tracking-wider" data-testid="booking-ref">
-            {state.booked?.ref}
-          </div>
-        </div>
-        <div className="rounded-xl border border-line bg-ash/30 p-4">
-          <div className="label text-paper/45">{t.panel.code}</div>
-          <div className="mt-1.5 font-mono text-lg font-semibold tracking-wider" data-testid="manage-code">
-            {state.booked?.code}
-          </div>
-        </div>
-      </div>
-      <p className="mt-3 text-xs leading-relaxed text-paper/55">{t.panel.keepRef}</p>
-      {state.booked && <MailNotice apptId={state.booked.id} code={state.booked.code} className="mt-4" />}
       <div className="mt-5 text-[0.95rem]">
         <SummaryRow label={r.name} value={sel.customerName} step={0} />
-        <SummaryRow label={r.email} value={state.email.trim()} step={0} />
+        <SummaryRow label={r.phone} value={state.phone.trim()} step={0} />
         <SummaryRow label={r.services} value={sel.serviceNames.join(', ')} step={1} />
         <SummaryRow label={r.barber} value={sel.barber?.name ?? null} step={2} />
         <SummaryRow label={r.when} value={sel.dateLabel && sel.timeLabel ? `${sel.dateLabel}, ${sel.timeLabel}` : null} step={3} />

@@ -1,15 +1,14 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, useState, type ReactNode } from 'react'
-import { validateDetails } from '../demo/bookings'
+import { validateDetails, type Person } from '../demo/bookings'
 
 /** Details → services → barber → date & time → summary. */
 export const STEPS = ['details', 'services', 'barber', 'datetime', 'review'] as const
 export type StepIndex = 0 | 1 | 2 | 3 | 4
 
-/** Set after a successful booking: what the customer needs to manage it. */
+/** Set after a successful booking (internal ids; the customer never needs them). */
 export interface Booked {
   id: string
   ref: string
-  code: string
 }
 
 export interface BookingState {
@@ -17,7 +16,6 @@ export interface BookingState {
   firstName: string
   lastName: string
   phone: string
-  email: string
   serviceIds: string[]
   barberId: string | null
   date: string | null // yyyy-mm-dd
@@ -28,7 +26,7 @@ export interface BookingState {
 
 type Action =
   | { type: 'step'; step: StepIndex }
-  | { type: 'details'; patch: Partial<Pick<BookingState, 'firstName' | 'lastName' | 'phone' | 'email'>> }
+  | { type: 'details'; patch: Partial<Pick<BookingState, 'firstName' | 'lastName' | 'phone'>> }
   | { type: 'toggleService'; id: string }
   | { type: 'addService'; id: string }
   | { type: 'barber'; id: string }
@@ -43,7 +41,6 @@ const initial: BookingState = {
   firstName: '',
   lastName: '',
   phone: '',
-  email: '',
   serviceIds: [],
   barberId: null,
   date: null,
@@ -76,11 +73,11 @@ function reducer(s: BookingState, a: Action): BookingState {
     case 'booked':
       return { ...s, booked: a.booked }
     case 'reset':
-      return a.keepDetails ? { ...initial, firstName: s.firstName, lastName: s.lastName, phone: s.phone, email: s.email } : initial
+      return a.keepDetails ? { ...initial, firstName: s.firstName, lastName: s.lastName, phone: s.phone } : initial
   }
 }
 
-export const detailsComplete = (s: Pick<BookingState, 'firstName' | 'lastName' | 'phone' | 'email'>) => Object.keys(validateDetails(s, { requireEmail: true })).length === 0
+export const detailsComplete = (s: Pick<BookingState, 'firstName' | 'lastName' | 'phone'>) => Object.keys(validateDetails(s)).length === 0
 
 /** First step that still needs input. */
 export function firstIncomplete(s: BookingState): StepIndex {
@@ -92,8 +89,8 @@ export function firstIncomplete(s: BookingState): StepIndex {
 }
 
 interface ManageTarget {
-  ref?: string
-  code?: string
+  /** prefill (and search straight away), e.g. right after booking */
+  person?: Person
   nonce: number
 }
 
@@ -108,9 +105,9 @@ interface Ctx {
   open: () => void
   close: () => void
   isOpen: boolean
-  /** "My booking": find, view and cancel a booking without an account. */
+  /** "My appointments": find, view and cancel bookings with name + phone, without an account. */
   manage: ManageTarget | null
-  openManage: (ref?: string, code?: string) => void
+  openManage: (person?: Person) => void
   closeManage: () => void
 }
 
@@ -123,7 +120,7 @@ export function BookingProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(
     (apply: (s: BookingState) => BookingState, actions: Action[]) => {
-      const base = state.booked ? { ...initial, firstName: state.firstName, lastName: state.lastName, phone: state.phone, email: state.email } : state
+      const base = state.booked ? { ...initial, firstName: state.firstName, lastName: state.lastName, phone: state.phone } : state
       if (state.booked) dispatch({ type: 'reset', keepDetails: true })
       for (const a of actions) dispatch(a)
       dispatch({ type: 'step', step: firstIncomplete(apply(base)) })
@@ -144,9 +141,9 @@ export function BookingProvider({ children }: { children: ReactNode }) {
     setOpen(true)
   }, [])
   const close = useCallback(() => setOpen(false), [])
-  const openManage = useCallback((ref?: string, code?: string) => {
+  const openManage = useCallback((person?: Person) => {
     setOpen(false)
-    setManage({ ref, code, nonce: Date.now() })
+    setManage({ person, nonce: Date.now() })
   }, [])
   const closeManage = useCallback(() => setManage(null), [])
 

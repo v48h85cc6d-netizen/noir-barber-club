@@ -48,7 +48,8 @@ const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + ((
 const now = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 7, 0)
 const day = B.toKey(monday)
 const sunday = B.toKey(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6))
-const guest = { firstName: 'Ilir', lastName: 'Hoxha', phone: '+389 70 555 111', email: 'ilir@example.com' }
+// online bookings ask only for first name, last name and phone (no email)
+const guest = { firstName: 'Ilir', lastName: 'Hoxha', phone: '+389 70 555 111' }
 
 resetDb({ empty: true })
 
@@ -127,7 +128,7 @@ ok(r1.ok, 'guest books fade + beard with Yusuf at 10:00 (no account)')
 if (!r1.ok) throw new Error('booking failed')
 ok(/^YB-[A-Z2-9]{8}$/.test(r1.appointment.ref), `unique reference ${r1.appointment.ref}`)
 ok(r1.appointment.price === 600 && r1.appointment.duration === 45, 'stored total 600 MKD, 45 min')
-ok(readDb().clients.some((c) => c.firstName === 'Ilir' && c.phone === guest.phone && c.email === 'ilir@example.com'), 'the customer is recorded with name, phone and email')
+ok(readDb().clients.some((c) => c.firstName === 'Ilir' && c.lastName === 'Hoxha' && c.phone === guest.phone && !c.email), 'the customer is recorded with name and phone, without email')
 
 const slots = B.getSlots(readDb(), 'yusuf', monday, 30, now)
 ok(!slots.find((s) => s.time === '10:00')?.available && !slots.find((s) => s.time === '10:30')?.available, 'the 10:00–10:45 interval is no longer offered')
@@ -150,11 +151,10 @@ const sun = await B.createBooking({ ...guest, serviceIds: ['beard-trim'], barber
 ok(!sun.ok, 'booking on Sunday is refused')
 const late = await B.createBooking({ ...guest, serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '07:15' }, now)
 ok(!late.ok, 'booking outside working hours is refused')
-const noMail = await B.createBooking({ ...guest, email: '', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
-ok(!noMail.ok && noMail.error === 'invalid_details', 'an online booking needs an email address')
-const badMail = await B.createBooking({ ...guest, email: 'ilir@example', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
-ok(!badMail.ok && badMail.error === 'invalid_details', 'an invalid email address is refused')
-ok(B.validateDetails({ ...guest, email: 'ILIR@Example.com ' }, { requireEmail: true }).email === undefined, 'email validation accepts case and spaces')
+ok(Object.keys(B.validateDetails(guest)).length === 0, 'name + phone are enough: no email is required')
+const withMail = await B.createBooking({ ...guest, email: 'someone@example.com', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
+ok(withMail.ok && !readDb().clients.find((c) => c.id === withMail.appointment.clientId)?.email, 'an email sent along by an old client is ignored (never stored, never validated)')
+if (withMail.ok) await B.cancelByCustomer(withMail.appointment.id, { person: guest }, now)
 const bad = await B.createBooking({ firstName: '', lastName: 'X', phone: '12', serviceIds: ['hair-wash'], barberId: 'yusuf', date: day, time: '16:00' }, now)
 ok(!bad.ok && bad.error === 'invalid_details', 'missing name / invalid phone is refused')
 
@@ -171,25 +171,75 @@ updateDb((d) => {
   d.barbers.find((b) => b.id === 'yusuf')!.blocks = []
 })
 
-/* ——— managing without an account ——— */
-const ref = r1.appointment.ref
-ok(!!B.findBooking(` ${ref.toLowerCase()} `, { phone: '+38970555111' }, now), 'reference + phone finds the booking (case, spaces and phone format tolerant)')
-ok(B.findBooking(ref, { phone: '+389 70 999 999' }, now) === null, 'a wrong phone finds nothing')
-ok(B.findBooking(ref, { code: r1.manageCode }, now) !== null, 'the private manage code also works')
-ok(B.findBooking('YB-AAAAAAAA', { phone: guest.phone }, now) === null, 'an unknown reference finds nothing')
-const wrong = await B.cancelByCustomer(ref, { phone: '+389 70 000 000' }, now)
+/* ——— "My appointments": first name + last name + phone (no reference, no code, no email) ——— */
+const mine = (p: B.Person, at = now) => {
+  const r = B.findMyAppointments(p, at)
+  if (!r.ok) throw new Error(`lookup refused: ${r.error}`)
+  return r.appointments
+}
+const resetLookups = () => window.localStorage.removeItem('yb.lookups')
+const id1 = r1.appointment.id
+const found = mine(guest)
+ok(found.some((a) => a.id === id1), 'first name + last name + phone find the appointment (no reference asked)')
+ok(found.every((a) => a.firstName === 'Ilir' && a.lastName === 'Hoxha'), 'only Ilir Hoxha’s own appointments are returned')
+const v1 = found.find((a) => a.id === id1)!
+ok(v1.barberName === 'Yusuf' && v1.duration === 45 && v1.price === 600 && v1.items.length === 2 && v1.status === 'booked' && v1.canCancel, 'the view has barber, services, duration, price, status and the cancel right')
+ok(!('clientId' in v1) && !('phone' in v1) && !('manageHash' in v1) && !('email' in v1), 'the view holds no phone, client id, email or secret')
+for (const phone of ['+38970555111', '0038970555111', '070 555 111', '070-555-111', '(070) 555 111', '+389 (0)70 555 111']) {
+  resetLookups()
+  ok(mine({ ...guest, phone }).some((a) => a.id === id1), `phone format "${phone}" finds the same appointment`)
+}
+resetLookups()
+ok(!B.samePhone('+389 70 555 111', '555111') && !B.samePhone('+389 70 555 111', '+44 70 555 111 0'), 'a few trailing digits or a different number never match')
+ok(mine({ firstName: '  ilir ', lastName: 'HOXHA', phone: guest.phone }).some((a) => a.id === id1), 'names are matched without case or extra spaces')
+ok(mine({ firstName: 'Ilír', lastName: 'Hoxhá', phone: guest.phone }).some((a) => a.id === id1), 'names are matched with or without accents')
+ok(mine({ ...guest, phone: '+389 70 999 999' }).length === 0, 'a wrong phone finds nothing')
+ok(mine({ ...guest, lastName: 'Krasniqi' }).length === 0, 'a wrong last name finds nothing (the phone alone is not enough)')
+ok(mine({ ...guest, firstName: 'Arben' }).length === 0, 'a wrong first name finds nothing')
+resetLookups()
+ok(mine({ firstName: 'Luka', lastName: 'Hoxha', phone: '+389 75 123 123' }).length === 0, 'an unknown customer gets the same empty answer (nothing revealed)')
+const otherPerson = mine({ firstName: 'Samir', lastName: 'Hoxha', phone: '+389 72 111 333' }).concat(mine({ firstName: 'Mehmet', lastName: 'Hoxha', phone: '+389 72 444 555' }))
+ok(otherPerson.length === 1 && !otherPerson.some((a) => a.id === id1), 'another customer sees only their own appointment, never Ilir’s')
+const missing = B.findMyAppointments({ firstName: 'Ilir', lastName: '', phone: guest.phone }, now)
+ok(!missing.ok && missing.error === 'invalid', 'all three fields are required')
+ok(!B.findMyAppointments({ ...guest, phone: '12' }, now).ok, 'an invalid phone is refused before searching')
+
+// abuse protection: at most LOOKUP_LIMIT searches per 10 minutes
+resetLookups()
+for (let i = 0; i < B.LOOKUP_LIMIT; i++) B.findMyAppointments({ firstName: 'Test', lastName: 'Person', phone: `+389 70 000 ${String(100 + i)}` }, now)
+const limited = B.findMyAppointments(guest, now)
+ok(!limited.ok && limited.error === 'rate_limited', `search ${B.LOOKUP_LIMIT + 1} within 10 minutes is refused (no phone number guessing)`)
+ok(B.findMyAppointments(guest, new Date(now.getTime() + B.LOOKUP_WINDOW_MS + 1000)).ok, 'searching works again after 10 minutes')
+ok(B.findMyAppointments(guest, now, { live: true }).ok, 'refreshing a list that was already found is not counted as a search')
+resetLookups()
+
+// cancelling: only one's own appointment, only within the rules
+const wrong = await B.cancelByCustomer(id1, { person: { ...guest, phone: '+389 70 000 000' } }, now)
 ok(!wrong.ok && wrong.error === 'not_found', 'cancelling with a wrong phone is refused')
-const c = await B.cancelByCustomer(ref, { phone: guest.phone }, now)
-ok(c.ok && c.view.status === 'cancelled', 'the customer cancels with reference + phone')
-const ca = readDb().appointments.find((a) => a.ref === ref)!
+const stranger = await B.cancelByCustomer(id1, { person: { firstName: 'Samir', lastName: 'Hoxha', phone: '+389 72 111 333' } }, now)
+ok(!stranger.ok && stranger.error === 'not_found', 'another customer cannot cancel Ilir’s appointment, even knowing its id')
+ok(readDb().appointments.find((a) => a.id === id1)!.status === 'booked', 'Ilir’s appointment is untouched after the refused attempts')
+const c = await B.cancelByCustomer(id1, { person: { firstName: 'ilir', lastName: 'hoxha', phone: '070 555 111' } }, now)
+ok(c.ok && c.view.status === 'cancelled', 'the customer cancels with first name + last name + phone')
+const ca = readDb().appointments.find((a) => a.id === id1)!
 ok(ca.cancelled?.by === 'customer' && !!ca.cancelled.at, 'who cancelled and when is recorded')
+ok(mine(guest).find((a) => a.id === id1)?.status === 'cancelled', 'the cancelled appointment stays in the customer’s list as cancelled')
 ok(B.getSlots(readDb(), 'yusuf', monday, 45, now).find((s) => s.time === '10:00')?.available, 'the cancelled interval is free again at once')
 const again = await B.createBooking({ ...guest, firstName: 'Luka', phone: '+389 75 123 123', serviceIds: ['fade-haircut', 'beard-trim'], barberId: 'yusuf', date: day, time: '10:00' }, now)
 ok(again.ok, 'someone else can book the released time')
-const twice = await B.cancelByCustomer(ref, { phone: guest.phone }, now)
+const twice = await B.cancelByCustomer(id1, { person: guest }, now)
 ok(!twice.ok && twice.error === 'already_cancelled', 'cancelling twice is refused')
-const started = await B.cancelByCustomer(again.ok ? again.appointment.ref : '', { code: again.ok ? again.manageCode : '' }, new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 10, 5))
+const luka = { firstName: 'Luka', lastName: 'Hoxha', phone: '+389 75 123 123' }
+const lukaId = again.ok ? again.appointment.id : ''
+const shortly = new Date(new Date(again.ok ? again.appointment.start : 0).getTime() - (readDb().settings.cancellationHours * 3_600_000 - 60_000))
+if (readDb().settings.cancellationHours > 0) {
+  const close = await B.cancelByCustomer(lukaId, { person: luka }, shortly)
+  ok(!close.ok && close.error === 'too_late', `within ${readDb().settings.cancellationHours} h of the start, online cancelling is refused (cancellation rule)`)
+}
+const started = await B.cancelByCustomer(lukaId, { person: luka }, new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 10, 5))
 ok(!started.ok && started.error === 'too_late', 'after the start the customer can no longer cancel online')
+ok(B.findBooking(lukaId, { person: luka }, now)?.canCancel === true && B.findBooking(lukaId, { person: guest }, now) === null, 'a single appointment is shown only to its own customer')
+ok(B.findBooking(lukaId, { code: again.ok ? again.manageCode : '' }, now) !== null, 'the internal manage code still identifies the booking (not needed by customers)')
 
 /* ——— revenue: only completed AND paid ——— */
 const ids = readDb().appointments.map((a) => a.id)

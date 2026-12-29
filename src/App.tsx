@@ -58,8 +58,9 @@ export default function App() {
 }
 
 /**
- * ?book=1 opens the booking panel; ?manage=YB-XXXXXXXX opens "My booking"
- * with the reference filled in (the phone number is still asked for).
+ * ?book=1 opens the booking panel; ?manage opens "My appointments" (name +
+ * phone). Older links with a reference / code still open it; the reference
+ * and code are ignored (they are not needed any more).
  */
 function BookingDeepLink({ ready }: { ready: boolean }) {
   const { open, openManage } = useBooking()
@@ -68,14 +69,13 @@ function BookingDeepLink({ ready }: { ready: boolean }) {
     const params = new URLSearchParams(window.location.search)
     const book = params.get('book')
     const manage = params.get('manage')
-    const code = params.get('code')
     if (!book && manage === null) return
     params.delete('book')
     params.delete('manage')
     params.delete('code')
     const qs = params.toString()
     window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
-    if (manage !== null) openManage(manage || undefined, code?.trim().toUpperCase() || undefined)
+    if (manage !== null) openManage()
     else open()
   }, [ready, open, openManage])
   return null

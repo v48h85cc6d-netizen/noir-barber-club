@@ -97,7 +97,7 @@ export interface Payment {
 
 export interface Appointment {
   id: string
-  /** booking reference shown to the customer, e.g. "YB-7K3QXM2P" */
+  /** internal booking number for the shop, e.g. "YB-7K3QXM2P" (customers never need it) */
   ref: string
   clientId: string
   barberId: BarberId
@@ -110,7 +110,7 @@ export interface Appointment {
   status: AppointmentStatus
   source: BookingSource
   note?: string
-  /** SHA-256 of the private manage code given to the customer (online bookings) */
+  /** SHA-256 of an internal manage code (not shown to customers any more) */
   manageHash?: string
   payment?: Payment
   createdAt: string

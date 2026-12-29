@@ -213,7 +213,8 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
           )}
           {!a.payment && !canPay && state === 'scheduled' && <p className="text-xs text-paper/50">{t.pay.fromStart(hhmm(a.start))}</p>}
 
-          {a.status !== 'cancelled' && <MailPanel appt={a} hasEmail={!!client?.email} />}
+          {/* online bookings no longer ask for an email: the panel only shows for (older) bookings that have one */}
+          {a.status !== 'cancelled' && !!client?.email && <MailPanel appt={a} hasEmail />}
 
           {a.cancelled && <p className="text-sm text-paper/60">{t.appt.cancelledBy(who(a.cancelled.by, a.cancelled.name), when(a.cancelled.at))}</p>}
 

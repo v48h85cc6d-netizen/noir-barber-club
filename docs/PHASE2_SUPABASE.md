@@ -12,10 +12,10 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 
 | Module | Today (demo) | Phase 2 |
 | --- | --- | --- |
-| `src/demo/bookings.ts` | availability, create / find / cancel booking in `localStorage` | RPC calls: `available_slots`, `create_booking`, `find_booking`, `cancel_booking` |
+| `src/demo/bookings.ts` | availability, create booking, **My appointments** (`findMyAppointments`, `cancelByCustomer` with first name + last name + phone) in `localStorage` | `available_slots`, `create_booking` RPCs; `find_my_appointments` / `cancel_my_appointment` only through a Netlify function (see below) |
 | `src/demo/auth.ts` | demo staff login with password digest | Supabase Auth (email + password, or magic link) |
 | Remember me (`SESSION_POLICY`) | 30 days in `localStorage` / 12 h in `sessionStorage` | `createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, storage: remember ? localStorage : sessionStorage } })`; logout `supabase.auth.signOut()` |
-| `netlify/functions/booking-confirmation.mts` | sends what the browser posts (validated) | read the appointment by id with the service role on the server, then send; store `mail` status in an `appointment_emails` table |
+| `netlify/functions/booking-confirmation.mts` | kept, but **no longer called by the booking flow** (bookings ask for no email). Only the owner's resend button uses it, and only for older bookings that have an email | optional; can be removed |
 | `src/admin/data/store.tsx` | dashboard actions, permission checks, `scopeForBarber` | Table queries + RPCs. The same rules are enforced by RLS |
 | `src/demo/db.ts` | `localStorage` + `navigator.locks` | removed (realtime subscription for live updates) |
 
@@ -24,7 +24,7 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 - `staff`: `user_id` (auth.users), `barber_id`, `role` `owner|barber`, `active`.
 - `barbers`, `barber_hours` (weekday, start, end), `barber_breaks`, `barber_blocks`.
 - `services`: `price`, `duration` (nullable → not bookable), `active`.
-- `customers`: first name, last name, phone (normalised, unique). There is no auth account.
+- `customers`: first name, last name, phone; `phone_norm` + normalised names, unique together (one person = same name + same phone). No email required, no auth account.
 - `appointments`: `ref` unique, `customer_id`, `barber_id`, `start`, `end` (generated), `price`, `duration`, `status`, `source`, `manage_hash`, `cancelled_by/at/role`.
   - **Double booking is impossible at database level:** an exclusion constraint `EXCLUDE USING gist (barber_id WITH =, tstzrange(start, "end") WITH &&) WHERE (status <> 'cancelled')`.
 - `appointment_items`: the service, price and duration at the time of booking.
@@ -35,7 +35,7 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 
 | Who | Can |
 | --- | --- |
-| Anonymous customer | **No direct table access.** Only `SECURITY DEFINER` functions: `available_slots` (returns free times only, never names), `create_booking` (re-checks everything, inserts atomically), `find_booking(ref, phone or code)` and `cancel_booking(ref, phone or code)` (rate-limited) |
+| Anonymous customer | **No direct table access.** Only `SECURITY DEFINER` functions: `available_slots` (returns free times only, never names), `create_booking` (re-checks everything, inserts atomically), `find_my_appointments(first, last, phone)` and `cancel_my_appointment(id, first, last, phone)` — executable by the service role only, called from a Netlify function with rate limiting |
 | Besir (barber) | `select` / `update` only rows where `barber_id = my_barber_id()`: his appointments, his customers' rows (via his appointments), his payments, his hours (read). **No access** to Yusuf's appointments or payments, totals, or the audit log |
 | Yusuf (owner) | everything |
 
@@ -49,7 +49,7 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 2. Review `docs/phase2-schema.sql`, then turn it into a migration. Run it on a **staging** project first, and add pgTAP RLS tests.
 3. Replace `src/demo/*` with a Supabase client. Keep the same function signatures.
 4. Staff accounts: Yusuf invites Besir (an Edge Function with the service-role key, server-side only).
-5. Optional: an SMS or e-mail confirmation with the reference.
+5. Optional: an SMS confirmation (no email is collected).
 6. Migrate the demo data? No. Start empty, with the real services and hours.
 
 ## Added since: cash workflow, daily closing, reviews, availability
@@ -66,3 +66,18 @@ All of these work in the browser demo today. The database side is **drafted in `
 Business time zone: **Europe/Skopje** for every date (closings, availability, revenue per day).
 
 Before going live, these need to be done and tested on a staging project: run the migration, write `available_slots` / `create_booking` / `submit_review`, add pgTAP tests for every policy (Besir cannot insert / update / delete availability rules or closings, cannot read Yusuf's rows; anon cannot read tables), then switch `src/demo/*` and `src/admin/data/store.tsx` to the Supabase client.
+
+## My appointments: lookup by name + phone (no email, no reference)
+
+The public booking form asks only for **first name, last name and phone**. Customers find their bookings under **My appointments** with the same three details; no booking reference, manage code, email or account is needed. `ref` stays in the database as an internal id only.
+
+| | Demo (today) | Phase 2 |
+| --- | --- | --- |
+| Where the lookup runs | `findMyAppointments()` in the browser, on this browser's demo data | `POST /.netlify/functions/my-appointments` → `find_my_appointments()` with the **service role** on the server. The anon key cannot run it, and there is no table access from the browser |
+| Matching | all three must match: names without case/accents/extra spaces; phone normalised (`+389 70 …` = `0038970…` = `070 …`, brackets, dashes, `(0)`) | same rules in SQL (`norm_name`, `norm_phone`, `phone_matches`) |
+| Unknown vs. wrong details | one identical "nothing found" answer | the same: an empty list, so a phone number cannot be confirmed as known |
+| Abuse protection | 8 searches per 10 minutes per browser | 8 per 10 minutes per IP (hashed with a server secret in `lookup_attempts`); failed cancel attempts count too. Optionally add a Netlify rate-limit rule or a CAPTCHA after repeated misses |
+| What is returned | date, time, barber, services, duration, price, status, cancel right, the customer's own name | the same columns only — never phone, email, ids of other people, notes or the manage hash |
+| Cancelling | `cancelByCustomer(id, { person })` re-checks name + phone inside the write and the shop's cancellation rule (`settings.cancellationHours`) | `cancel_my_appointment()` re-checks the three details and the rule inside the transaction (`for update`) |
+
+The Netlify function validates all three fields, computes the IP hash, calls the RPC, and returns the list or `{ error: 'rate_limited' | 'invalid' }`. It needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `LOOKUP_IP_SECRET` as Netlify environment variables (never in the repo or the browser).

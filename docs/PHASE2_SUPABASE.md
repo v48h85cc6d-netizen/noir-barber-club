@@ -60,7 +60,7 @@ All of these work in the browser demo today. The database side is **drafted in `
 | --- | --- | --- |
 | Cash without Start / Finish | `record_cash_payment()`, `set_appointment_status()` | one payment per appointment (primary key); only from the start time; never on cancelled / no-show; barbers only their own; after a closing only the owner. Barbers have no direct UPDATE on appointments |
 | Daily closing | `daily_closings`, `confirm_daily_closing()` | owner only; figures computed in the database from `payments`; `unique (business_date, revision)`; corrections are new rows with a reason; no update / delete policy |
-| Verified reviews | `reviews`, `public_reviews` view, `submit_review()` (to write) | `unique (appointment_id)`; barber copied from the appointment; public sees approved rows only, without customer or appointment ids |
+| Customer reviews (no booking code) | `reviews`, `public_reviews` / `public_review_stats` views, `submit_review()` behind a server function | anyone may submit, but only via the server function (CAPTCHA, honeypot, fill time, IP-hash rate limit 3/hour, one per barber per 24 h); field validation and no links / e-mails / phone numbers in the database; new reviews `pending`; public sees approved only, without private columns; averages from approved only; Besir reads his own approved reviews, cannot moderate |
 | Availability | `availability_rules`, `is_off()`, trigger `availability_no_overlap` | owner-only writes; Besir reads only his own rules; one one-time rule per scope and date; no overlapping active weekly rules; `create_booking()` re-checks `is_off(null, day)` and `is_off(barber, day)` inside the transaction |
 
 Business time zone: **Europe/Skopje** for every date (closings, availability, revenue per day).

@@ -14,7 +14,7 @@ import { useI18n } from '../i18n'
 const ease = [0.16, 1, 0.3, 1] as const
 
 /**
- * Verified reviews, per barber. Only reviews approved by the shop are shown,
+ * Customer reviews, per barber. Only reviews approved by the shop are shown,
  * and the average and count are computed from exactly those reviews — with no
  * reviews there is no number (nothing is made up).
  */
@@ -125,15 +125,21 @@ export function Reviews() {
                         <StarRow value={r.rating} size="size-4" className="text-[#d9b56a]" label={t.reviews.starsAria(r.rating)} />
                         {r.comment ? (
                           <blockquote className="mt-5 whitespace-pre-line break-words text-[clamp(1.15rem,2.1vw,1.65rem)] font-medium leading-[1.25] tracking-[-0.015em] [font-stretch:110%]">“{r.comment}”</blockquote>
-                        ) : (
+                        ) : r.hidden ? (
                           <p className="mt-5 text-sm italic text-paper/50">{t.reviews.hidden}</p>
-                        )}
+                        ) : null}
                       </div>
                       <figcaption className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                         <span className="label text-paper/80">{r.authorName}</span>
-                        <span className="label inline-flex items-center gap-1 rounded-full bg-paper/10 px-2 py-1 text-[0.62rem] text-[#9fe0bd]">
-                          <BadgeCheck className="size-3.5" strokeWidth={1.8} /> {t.reviews.verified}
-                        </span>
+                        {r.verified ? (
+                          <span className="label inline-flex items-center gap-1 rounded-full bg-paper/10 px-2 py-1 text-[0.62rem] text-[#9fe0bd]">
+                            <BadgeCheck className="size-3.5" strokeWidth={1.8} /> {t.reviews.verified}
+                          </span>
+                        ) : (
+                          <span className="label rounded-full bg-paper/10 px-2 py-1 text-[0.62rem] text-paper/70" data-testid="review-badge">
+                            {t.reviews.customer}
+                          </span>
+                        )}
                         <span className="label text-paper/45">{fmt.date(new Date(r.createdAt), { day: 'numeric', month: 'long', year: 'numeric' })}</span>
                       </figcaption>
                     </motion.figure>

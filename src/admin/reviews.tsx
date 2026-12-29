@@ -73,16 +73,20 @@ export function ReviewItem({ r, onAction, showBarber }: { r: Review; onAction?: 
   const { t, fmt } = useAdminT()
   const { data } = useStore()
   const barber = data.barbers.find((b) => b.id === r.barberId)
-  const appt = data.appointments.find((a) => a.id === r.appointmentId)
+  const appt = r.appointmentId ? data.appointments.find((a) => a.id === r.appointmentId) : undefined
   const [confirmDelete, setConfirmDelete] = useState(false)
   return (
     <li className="rounded-2xl border border-paper/[0.07] bg-white/60 p-4 md:p-5" data-testid="review-item" data-status={r.status}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Stars value={r.rating} />
         <span className="font-semibold">{r.authorName}</span>
-        <span className="inline-flex items-center gap-1 text-xs text-[#2f8f62]">
-          <BadgeCheck className="size-3.5" strokeWidth={1.8} /> {t.reviews.verified}
-        </span>
+        {r.appointmentId ? (
+          <span className="inline-flex items-center gap-1 text-xs text-[#2f8f62]">
+            <BadgeCheck className="size-3.5" strokeWidth={1.8} /> {t.reviews.verified}
+          </span>
+        ) : (
+          <span className="text-xs text-paper/55" data-testid="review-source">{t.reviews.customer}</span>
+        )}
         {onAction && <Tag tone={TONE[r.status]}>{t.reviews.status[r.status]}</Tag>}
         {r.commentHidden && <Tag>{t.reviews.textHidden}</Tag>}
       </div>
@@ -91,9 +95,13 @@ export function ReviewItem({ r, onAction, showBarber }: { r: Review; onAction?: 
         {showBarber && barber ? ` · ${barber.name}` : ''}
         {onAction && appt ? ` · ${appt.ref}` : ''}
       </div>
+      {r.comment || r.commentHidden ? (
       <p className={`mt-3 whitespace-pre-line break-words leading-relaxed ${r.commentHidden ? 'text-paper/40 line-through decoration-paper/30' : ''}`}>
         {r.commentHidden && !onAction ? t.reviews.textHidden : r.comment}
       </p>
+      ) : (
+        <p className="mt-3 text-sm italic text-paper/45">{t.reviews.noText}</p>
+      )}
       {Object.keys(r.categories).length > 0 && (
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-paper/55">
           {REVIEW_CATEGORIES.filter((k) => r.categories[k]).map((k) => (

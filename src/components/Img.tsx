@@ -3,6 +3,10 @@ import { useState } from 'react'
 const widths = [480, 768, 1080, 1440, 1920]
 const unsplash = (id: string, w: number) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=72`
+/** Own photos live in /public as `<id>-480.webp`, `-768`, `-1080` (e.g. id `/barbers/yusuf`). */
+const localWidths = [480, 768, 1080]
+const isLocal = (id: string) => id.startsWith('/')
+const local = (id: string, w: number) => `${id}-${w}.webp`
 
 interface Props {
   id: string
@@ -21,13 +25,17 @@ interface Props {
  */
 export function Img({ id, alt, className = '', imgClassName = '', sizes = '100vw', priority, maxWidth = 1920 }: Props) {
   const [state, setState] = useState<'loading' | 'loaded' | 'error'>('loading')
-  const ws = widths.filter((w) => w <= maxWidth)
+  const own = isLocal(id)
+  const ws = own ? localWidths.filter((w, i) => i === 0 || w <= maxWidth) : widths.filter((w) => w <= maxWidth)
+  const url = own ? local : unsplash
   return (
     <div className={`relative overflow-hidden bg-ash ${className}`}>
       {state !== 'error' ? (
         <img
-          src={unsplash(id, ws[Math.min(2, ws.length - 1)])}
-          srcSet={ws.map((w) => `${unsplash(id, w)} ${w}w`).join(', ')}
+          src={url(id, ws[Math.min(2, ws.length - 1)])}
+          srcSet={ws.map((w) => `${url(id, w)} ${w}w`).join(', ')}
+          // portraits: keep the face in view in round avatars and wide cards
+          style={own ? { objectPosition: '50% 32%' } : undefined}
           sizes={sizes}
           alt={alt}
           loading={priority ? 'eager' : 'lazy'}

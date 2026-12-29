@@ -48,6 +48,12 @@ function load(): DemoData {
           if (!Array.isArray(parsed.closings)) parsed.closings = []
           if (!Array.isArray(parsed.bookingRules)) parsed.bookingRules = []
           for (const b of parsed.barbers ?? []) if (!Array.isArray(b.availability)) b.availability = []
+          // the real portraits replaced the temporary stock photos (only if the old photo is still set)
+          const PHOTOS: Record<string, [string, string]> = {
+            yusuf: ['photo-1507003211169-0a1dd7228f2d', '/barbers/yusuf'],
+            besir: ['photo-1500648767791-00dcc994a43e', '/barbers/besir'],
+          }
+          for (const b of parsed.barbers ?? []) if (PHOTOS[b.id] && b.image === PHOTOS[b.id][0]) b.image = PHOTOS[b.id][1]
           // the manual Start / In chair steps were removed: such appointments are simply booked (no record is deleted)
           for (const a of parsed.appointments ?? []) if (a.status === 'arrived' || a.status === 'in_chair') a.status = 'confirmed'
           return parsed

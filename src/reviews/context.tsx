@@ -24,10 +24,6 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
         key={writing?.nonce ?? 0}
         barberId={writing?.id ?? null}
         onClose={() => setWriting(null)}
-        onSwitch={(id) => {
-          setSelected(id as BarberKey)
-          write(id as BarberKey)
-        }}
       />
     </ReviewCtx.Provider>
   )

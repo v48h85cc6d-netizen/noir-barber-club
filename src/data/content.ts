@@ -44,8 +44,8 @@ export interface Barber {
 }
 
 export const barbers: Barber[] = [
-  { id: 'yusuf', name: 'Yusuf', years: 14, image: 'photo-1507003211169-0a1dd7228f2d', instagram: '' },
-  { id: 'besir', name: 'Besir', years: 9, image: 'photo-1500648767791-00dcc994a43e', instagram: '' },
+  { id: 'yusuf', name: 'Yusuf', years: 14, image: '/barbers/yusuf', instagram: '' },
+  { id: 'besir', name: 'Besir', years: 9, image: '/barbers/besir', instagram: '' },
 ]
 
 /** Lookbook: each frame links to the service that produces the look. */

@@ -186,18 +186,20 @@ export const REVIEW_CATEGORIES = ['quality', 'professionalism', 'communication',
 export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]
 
 /**
- * A verified review. Barber and customer are taken from the completed
- * appointment, never from what the visitor typed, so a review cannot be moved
- * to another barber or another person's booking. Only approved reviews are
- * public; averages are computed from approved reviews only.
+ * A customer review of one barber. Customers submit it directly (no booking
+ * code), so it is a customer-submitted review, not a verified one; reviews
+ * saved before that change may still be linked to a completed appointment.
+ * Only approved reviews are public; averages use approved reviews only.
  */
 export interface Review {
   id: string
-  /** one review per appointment */
-  appointmentId: string
+  /** 'customer' = submitted directly on the website; older reviews came from a completed appointment */
+  source?: 'customer' | 'appointment'
+  /** only older, appointment-linked reviews */
+  appointmentId?: string
   barberId: BarberId
-  clientId: string
-  /** shown publicly: the first name and the initial of the last name from the booking */
+  clientId?: string
+  /** shown publicly: the name the customer entered */
   authorName: string
   /** 1–5 stars */
   rating: number
@@ -212,6 +214,8 @@ export interface Review {
   commentHidden?: boolean
   moderatedAt?: string
   moderatedBy?: string
+  /** random browser id used for the submission limits; never shown or exported */
+  deviceId?: string
 }
 
 /**

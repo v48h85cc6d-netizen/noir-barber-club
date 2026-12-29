@@ -1,121 +1,127 @@
 /**
- * Verified barber reviews — demo "backend" (browser storage, like bookings.ts).
+ * Customer reviews of the barbers — demo "backend" (browser storage, like bookings.ts).
  *
+ * No booking reference or code is needed: anyone can review Yusuf or Besir.
+ * These are customer-submitted reviews (not checked against an appointment).
  * Rules, checked again inside the write (not only in the form):
- * - the visitor proves the booking with its reference + the phone number used
- *   (or the private manage code), exactly like "My booking";
- * - only a COMPLETED appointment can be reviewed (not booked, confirmed, in
- *   progress, cancelled or no-show);
- * - the review is for the barber of that appointment, and barber and customer
- *   are taken from the appointment, never from the request;
- * - one review per appointment;
+ * - the barber must be one of the shop's barbers; the review belongs to that
+ *   barber only;
+ * - name 2–40 letters, rating a whole number 1–5, comment optional (max 1000),
+ *   no links, e-mail addresses or phone numbers (spam / private data);
+ * - anti-spam: hidden honeypot field, a minimum time to fill the form,
+ *   at most 3 reviews per hour from one device, one review per barber per
+ *   device and per name within 24 hours;
  * - new reviews wait for the owner's approval; only approved reviews are public
  *   and only they count towards the averages.
  *
- * Phase 2: the same checks run in the database (Supabase RPC `submit_review`,
- * unique appointment_id, RLS) — see docs/PHASE2_SUPABASE.md.
+ * Phase 2: the same checks run on the server (Supabase RPC `submit_review`
+ * behind a rate-limited function, RLS) — see docs/PHASE2_SUPABASE.md. In this
+ * demo the device limit can be bypassed by clearing the browser storage.
  */
-import type { AppointmentStatus, DemoData, Review, ReviewCategory } from '../admin/data/types'
+import type { DemoData, Review, ReviewCategory } from '../admin/data/types'
 import { REVIEW_CATEGORIES } from '../admin/data/types'
-import { readDb, shortId, updateDb, useDb, withBookingLock } from './db'
-import { verifyProof, type Proof } from './bookings'
+import { shortId, updateDb, useDb, withBookingLock } from './db'
 
-export const REVIEW_MIN = 10
 export const REVIEW_MAX = 1000
+export const NAME_MIN = 2
+export const NAME_MAX = 40
+/** a person needs at least this long to fill the form */
+export const MIN_FILL_MS = 3000
+export const PER_HOUR = 3
 
-export type ReviewError = 'not_found' | 'not_completed' | 'cancelled' | 'wrong_barber' | 'already_reviewed' | 'invalid'
-
-/** What the form may show about the verified booking (the customer's own data only). */
-export interface ReviewableBooking {
-  ref: string
-  barberId: string
-  barberName: string
-  start: string
-  serviceIds: string[]
-  firstName: string
-}
-
-export type Eligibility = { ok: true; booking: ReviewableBooking } | { ok: false; error: ReviewError; barberId?: string; barberName?: string }
-
-const NOT_DONE: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair', 'no_show']
-
-function eligibility(d: DemoData, ref: string, proof: Proof, barberId: string): Eligibility {
-  const a = verifyProof(d, ref, proof)
-  // same answer for an unknown reference and a wrong phone/code
-  if (!a) return { ok: false, error: 'not_found' }
-  const barberName = d.barbers.find((b) => b.id === a.barberId)?.name ?? ''
-  if (a.status === 'cancelled') return { ok: false, error: 'cancelled' }
-  if (NOT_DONE.includes(a.status)) return { ok: false, error: 'not_completed' }
-  if (a.barberId !== barberId) return { ok: false, error: 'wrong_barber', barberId: a.barberId, barberName }
-  if ((d.reviews ?? []).some((r) => r.appointmentId === a.id)) return { ok: false, error: 'already_reviewed' }
-  const c = d.clients.find((x) => x.id === a.clientId)
-  return { ok: true, booking: { ref: a.ref, barberId: a.barberId, barberName, start: a.start, serviceIds: a.items.map((i) => i.serviceId), firstName: c?.firstName ?? '' } }
-}
-
-/** Step 1 of the form: may this booking be reviewed for this barber? */
-export function checkReviewEligibility(ref: string, proof: Proof, barberId: string): Eligibility {
-  return eligibility(readDb(), ref, proof, barberId)
-}
+export type ReviewField = 'barber' | 'name' | 'rating' | 'comment'
+export type ReviewError = 'invalid' | 'links' | 'too_fast' | 'rate_limited' | 'duplicate'
 
 export interface ReviewInput {
-  ref: string
-  proof: Proof
   barberId: string
+  name: string
   rating: number
-  categories?: Partial<Record<ReviewCategory, number>>
-  comment: string
+  comment?: string
   lang?: string
+  /** when the form was opened (ms) */
+  startedAt: number
+  /** honeypot: a hidden field people never fill in */
+  website?: string
 }
 
 const isStar = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 5
-/** printable text only: no control characters, single spaces at line level */
+/** printable text only: no control characters, at most one empty line */
 export const cleanComment = (s: string) =>
   s
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
     .replace(/\r\n?/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+export const cleanName = (s: string) => s.replace(/\s+/g, ' ').trim()
+const NAME_RE = /^\p{L}[\p{L}\p{M} .'’-]*$/u
+/** links, e-mail addresses and phone numbers are not allowed (spam, private data) */
+export const hasContact = (s: string) =>
+  /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|info|ru|xyz|io|mk|al|de|tr)\b)/i.test(s) || /[^\s@]+@[^\s@]+\.[^\s@]+/.test(s) || /(\d[\s./-]?){7,}/.test(s)
 
-export function validateReview(input: Pick<ReviewInput, 'rating' | 'categories' | 'comment'>): 'rating' | 'categories' | 'comment' | null {
+export function validateReview(input: Pick<ReviewInput, 'barberId' | 'name' | 'rating' | 'comment'>, barberIds: string[]): ReviewField | 'links' | null {
+  if (!barberIds.includes(input.barberId)) return 'barber'
+  const n = cleanName(input.name ?? '')
+  if (n.length < NAME_MIN || n.length > NAME_MAX || !NAME_RE.test(n)) return 'name'
   if (!isStar(input.rating)) return 'rating'
-  const cats = input.categories ?? {}
-  if (Object.entries(cats).some(([k, v]) => !(REVIEW_CATEGORIES as readonly string[]).includes(k) || (v !== undefined && !isStar(v)))) return 'categories'
   const c = cleanComment(input.comment ?? '')
-  if (c.length < REVIEW_MIN || c.length > REVIEW_MAX) return 'comment'
+  if (c.length > REVIEW_MAX) return 'comment'
+  if (hasContact(c) || hasContact(n)) return 'links'
   return null
 }
 
-export type SubmitResult = { ok: true; review: Review } | { ok: false; error: ReviewError; field?: 'rating' | 'categories' | 'comment'; barberId?: string; barberName?: string }
+/** the barbers that can be reviewed (the shop's public barbers) */
+const reviewable = (d: DemoData) => d.barbers.filter((b) => b.active !== false).map((b) => b.id)
+
+const DEVICE_KEY = 'yb.device'
+/** random id of this browser, only used for the submission limits (never shown) */
+export function deviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY)
+    if (!id) {
+      id = shortId('dv-', 16).toLowerCase()
+      localStorage.setItem(DEVICE_KEY, id)
+    }
+    return id
+  } catch {
+    return 'dv-unknown'
+  }
+}
+
+export type SubmitResult = { ok: true; review: Review } | { ok: false; error: ReviewError; field?: ReviewField }
+
+const HOUR = 3600_000
 
 /** Save a review (pending approval). Everything is checked again inside the write lock. */
-export function submitReview(input: ReviewInput, now = new Date()): Promise<SubmitResult> {
-  const field = validateReview(input)
-  if (field) return Promise.resolve({ ok: false, error: 'invalid', field })
+export function submitReview(input: ReviewInput, now = new Date(), device = deviceId()): Promise<SubmitResult> {
+  if (input.website) return Promise.resolve({ ok: false, error: 'invalid' })
+  if (!Number.isFinite(input.startedAt) || now.getTime() - input.startedAt < MIN_FILL_MS) return Promise.resolve({ ok: false, error: 'too_fast' })
   return withBookingLock(() =>
     updateDb<SubmitResult>((d) => {
       if (!Array.isArray(d.reviews)) d.reviews = []
-      const e = eligibility(d, input.ref, input.proof, input.barberId)
-      if (!e.ok) return { ok: false, error: e.error, barberId: e.barberId, barberName: e.barberName }
-      const a = verifyProof(d, input.ref, input.proof)!
-      const c = d.clients.find((x) => x.id === a.clientId)
-      const categories: Partial<Record<ReviewCategory, number>> = {}
-      for (const k of REVIEW_CATEGORIES) if (isStar(input.categories?.[k])) categories[k] = input.categories![k]
+      const bad = validateReview(input, reviewable(d))
+      if (bad === 'links') return { ok: false, error: 'links' }
+      if (bad) return { ok: false, error: 'invalid', field: bad }
+      const t = now.getTime()
+      const name = cleanName(input.name)
+      const recent = d.reviews.filter((r) => t - Date.parse(r.createdAt) < 24 * HOUR)
+      if (recent.filter((r) => r.deviceId === device && t - Date.parse(r.createdAt) < HOUR).length >= PER_HOUR) return { ok: false, error: 'rate_limited' }
+      if (recent.some((r) => r.barberId === input.barberId && (r.deviceId === device || r.authorName.toLocaleLowerCase() === name.toLocaleLowerCase()))) return { ok: false, error: 'duplicate' }
       const stamp = now.toISOString()
       const review: Review = {
         id: shortId('rv-', 10).toLowerCase(),
-        appointmentId: a.id,
-        barberId: a.barberId,
-        clientId: a.clientId,
-        authorName: c ? `${c.firstName.trim()}${c.lastName.trim() ? ` ${c.lastName.trim()[0].toUpperCase()}.` : ''}` : '',
+        source: 'customer',
+        barberId: input.barberId,
+        authorName: name,
         rating: input.rating,
-        categories,
-        comment: cleanComment(input.comment),
+        categories: {},
+        comment: cleanComment(input.comment ?? ''),
         ...(input.lang ? { lang: input.lang } : {}),
         createdAt: stamp,
         status: 'pending',
+        deviceId: device,
       }
       d.reviews.unshift(review)
-      d.audit.unshift({ id: shortId('l-'), at: stamp, actor: review.authorName, role: 'customer', action: 'review.create', target: `${a.ref} · ${d.barbers.find((b) => b.id === a.barberId)?.name ?? ''} · ${review.rating}★` })
+      d.audit.unshift({ id: shortId('l-'), at: stamp, actor: name, role: 'customer', action: 'review.create', target: `${d.barbers.find((b) => b.id === input.barberId)?.name ?? ''} · ${review.rating}★` })
       return { ok: true, review }
     }),
   )
@@ -130,16 +136,20 @@ export interface PublicReview {
   authorName: string
   rating: number
   categories: Partial<Record<ReviewCategory, number>>
-  /** empty when the owner hid the text */
+  /** empty when the owner hid the text (or the customer wrote none) */
   comment: string
   createdAt: string
+  /** the owner hid the text */
+  hidden: boolean
+  /** older reviews that were linked to a completed appointment */
+  verified: boolean
 }
 
 export function publicReviews(d: DemoData, barberId?: string): PublicReview[] {
   return (d.reviews ?? [])
     .filter((r) => r.status === 'approved' && (!barberId || r.barberId === barberId))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((r) => ({ id: r.id, barberId: r.barberId, authorName: r.authorName, rating: r.rating, categories: r.categories, comment: r.commentHidden ? '' : r.comment, createdAt: r.createdAt }))
+    .map((r) => ({ id: r.id, barberId: r.barberId, authorName: r.authorName, rating: r.rating, categories: r.categories, comment: r.commentHidden ? '' : r.comment, createdAt: r.createdAt, hidden: !!r.commentHidden, verified: !!r.appointmentId }))
 }
 
 export interface ReviewStats {

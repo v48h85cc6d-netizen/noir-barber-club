@@ -259,64 +259,59 @@ ok(s.unpaid === 1 && s.paid === 1, 'summary: 1 paid, 1 unpaid (old "completed" w
   ok(scoped.barbers.length === 1 && (scoped.bookingRules ?? []).length === 0, 'Besir receives only his own availability (read-only), not Yusuf’s')
 }
 
-/* ——— verified reviews ——— */
+/* ——— customer reviews ——— */
 const R = await import('../src/demo/reviews')
 const { scopeForBarber, authorizeReviewModeration } = await import('../src/admin/data/store')
 resetDb({ empty: true })
 ok(readDb().reviews.length === 0, 'no reviews exist by default (none are invented)')
 ok(R.reviewStats([]).average === null && R.reviewStats([]).count === 0, 'with no reviews there is no average (null, not a made-up number)')
-const rv = await B.createBooking({ ...guest, serviceIds: ['fade-haircut'], barberId: 'yusuf', date: day, time: '11:00' }, now)
-const rv2 = await B.createBooking({ ...guest, firstName: 'Arta', phone: '+389 70 222 333', serviceIds: ['beard-trim'], barberId: 'besir', date: day, time: '11:00' }, now)
-if (!rv.ok || !rv2.ok) throw new Error('review test bookings failed')
-const ref1 = rv.appointment.ref
-const rvGood = { rating: 5, comment: 'Great fade, very precise work.', categories: { quality: 5, overall: 4 } }
-let rvE = R.checkReviewEligibility(ref1, { phone: guest.phone }, 'yusuf')
-ok(!rvE.ok && rvE.error === 'not_completed', 'a booked (not yet completed) appointment cannot be reviewed')
-let rvSr = await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', ...rvGood }, now)
-ok(!rvSr.ok && rvSr.error === 'not_completed', 'submitting for a pending appointment is refused in the write too')
-updateDb((d) => {
-  d.appointments.find((a) => a.ref === ref1)!.status = 'in_chair'
-})
-ok(!R.checkReviewEligibility(ref1, { phone: guest.phone }, 'yusuf').ok, 'an appointment in progress cannot be reviewed')
-updateDb((d) => {
-  d.appointments.find((a) => a.ref === ref1)!.status = 'completed'
-  d.appointments.find((a) => a.ref === rv2.appointment.ref)!.status = 'cancelled'
-})
-rvE = R.checkReviewEligibility(ref1, { phone: '+389 70 000 000' }, 'yusuf')
-ok(!rvE.ok && rvE.error === 'not_found', 'a wrong phone number is refused (same answer as an unknown reference)')
-rvE = R.checkReviewEligibility('YB-ZZZZZZZZ', { phone: guest.phone }, 'yusuf')
-ok(!rvE.ok && rvE.error === 'not_found', 'an unknown reference is refused')
-rvE = R.checkReviewEligibility(ref1, { phone: guest.phone }, 'besir')
-ok(!rvE.ok && rvE.error === 'wrong_barber' && rvE.barberId === 'yusuf', 'a customer cannot review a barber they did not book (told who served them)')
-rvSr = await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'besir', ...rvGood }, now)
-ok(!rvSr.ok && rvSr.error === 'wrong_barber' && readDb().reviews.length === 0, 'a review cannot be filed under the other barber')
-rvE = R.checkReviewEligibility(rv2.appointment.ref, { phone: '+389 70 222 333' }, 'besir')
-ok(!rvE.ok && rvE.error === 'cancelled', 'a cancelled appointment cannot be reviewed')
-updateDb((d) => {
-  d.appointments.find((a) => a.ref === rv2.appointment.ref)!.status = 'no_show'
-})
-ok(!R.checkReviewEligibility(rv2.appointment.ref, { phone: '+389 70 222 333' }, 'besir').ok, 'a no-show cannot be reviewed')
-ok((await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', rating: 0, comment: rvGood.comment }, now)).ok === false, 'a rating of 0 stars is refused')
-ok((await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', rating: 6, comment: rvGood.comment }, now)).ok === false, 'a rating of 6 stars is refused')
-ok((await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', rating: 4.5, comment: rvGood.comment }, now)).ok === false, 'half stars are refused')
-ok((await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', rating: 5, comment: 'short' }, now)).ok === false, 'a too short comment is refused')
-ok((await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', rating: 5, comment: 'x'.repeat(1001) }, now)).ok === false, 'a too long comment is refused')
-ok((await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', rating: 5, comment: rvGood.comment, categories: { quality: 9 } }, now)).ok === false, 'an out-of-range category rating is refused')
-ok(readDb().reviews.length === 0, 'nothing was rvStored by the refused attempts')
-rvSr = await R.submitReview({ ref: ref1, proof: { code: rv.manageCode }, barberId: 'yusuf', ...rvGood, lang: 'sq' }, now)
-ok(rvSr.ok, 'a completed appointment can be reviewed (proof: manage code)')
+// customer reviews: no booking reference or code; anti-spam checks inside the write
+const T0 = now.getTime()
+const rvStarted = T0 - 20_000
+const rvIn = (o: Record<string, unknown> = {}) => ({ barberId: 'yusuf', name: 'Ilir H.', rating: 5, comment: 'Great fade, very precise work.', startedAt: rvStarted, ...o }) as Parameters<typeof R.submitReview>[0]
+const tryRv = (o: Record<string, unknown>, dev = 'dv-test-1') => R.submitReview(rvIn(o), now, dev)
+ok((await tryRv({ rating: 0 })).ok === false, 'a rating of 0 stars is refused')
+ok((await tryRv({ rating: 6 })).ok === false, 'a rating of 6 stars is refused')
+ok((await tryRv({ rating: 4.5 })).ok === false, 'half stars are refused')
+ok((await tryRv({ name: '' })).ok === false && (await tryRv({ name: 'A' })).ok === false, 'a missing or one-letter name is refused')
+ok((await tryRv({ name: 'x'.repeat(41) })).ok === false, 'a name longer than 40 characters is refused')
+ok((await tryRv({ name: '<script>' })).ok === false && (await tryRv({ name: '12345' })).ok === false, 'a name with symbols or digits is refused')
+ok((await tryRv({ comment: 'x'.repeat(1001) })).ok === false, 'a comment longer than 1000 characters is refused')
+let rvSr = await tryRv({ comment: 'Cheap watches at www.spam-shop.com' })
+ok(!rvSr.ok && rvSr.error === 'links', 'links in the comment are refused')
+ok(((await tryRv({ comment: 'Call me on 070 123 456' })) as { error?: string }).error === 'links', 'phone numbers in the comment are refused (private data)')
+ok(((await tryRv({ comment: 'write to me@mail.com' })) as { error?: string }).error === 'links', 'e-mail addresses in the comment are refused (private data)')
+ok(((await tryRv({ barberId: 'someone' })) as { field?: string }).field === 'barber', 'an unknown barber is refused')
+ok(((await tryRv({ website: 'http://bot' })) as { error?: string }).error === 'invalid', 'the honeypot field filled in (bot) is refused')
+ok(((await tryRv({ startedAt: T0 - 500 })) as { error?: string }).error === 'too_fast', 'a form sent within 3 seconds of opening (bot) is refused')
+ok(readDb().reviews.length === 0, 'nothing was stored by the refused attempts')
+rvSr = await tryRv({ lang: 'sq', comment: '' })
+ok(rvSr.ok, 'a review without booking code and without a comment is accepted')
 const rvStored = readDb().reviews[0]
-const rvA1 = readDb().appointments.find((a) => a.ref === ref1)!
-ok(rvStored.appointmentId === rvA1.id && rvStored.barberId === 'yusuf' && rvStored.clientId === rvA1.clientId, 'the review is linked to the appointment, its barber and its customer')
-ok(rvStored.authorName === 'Ilir H.', `the public name is first name + initial from the booking ("${rvStored.authorName}")`)
+ok(rvStored.barberId === 'yusuf' && rvStored.authorName === 'Ilir H.' && rvStored.rating === 5 && !rvStored.appointmentId && rvStored.source === 'customer', 'saved for Yusuf with the name and stars entered, marked as a customer review (not verified)')
 ok(rvStored.status === 'pending', 'a new review waits for approval')
 ok(R.publicReviews(readDb()).length === 0, 'a pending review is not public')
-const rvDup = await R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', ...rvGood, rating: 1 }, now)
-ok(!rvDup.ok && rvDup.error === 'already_reviewed' && readDb().reviews.length === 1, 'a second review for the same appointment is refused')
-const rvDupCheck = R.checkReviewEligibility(ref1, { phone: guest.phone }, 'yusuf')
-ok(!rvDupCheck.ok && rvDupCheck.error === 'already_reviewed', 'the form also says it was already reviewed')
-const rvBoth = await Promise.all([1, 2].map(() => R.submitReview({ ref: ref1, proof: { phone: guest.phone }, barberId: 'yusuf', ...rvGood }, now)))
-ok(rvBoth.every((x) => !x.ok) && readDb().reviews.length === 1, 'simultaneous duplicates are refused too')
+rvSr = await tryRv({ rating: 1 })
+ok(!rvSr.ok && rvSr.error === 'duplicate' && readDb().reviews.length === 1, 'a second review of the same barber from the same device within 24 h is refused')
+rvSr = await tryRv({ rating: 1 }, 'dv-other')
+ok(!rvSr.ok && rvSr.error === 'duplicate', 'the same name reviewing the same barber again within 24 h is refused (other device)')
+rvSr = await tryRv({ barberId: 'besir', name: 'Arta B.', rating: 4, comment: 'Clean beard trim, friendly.' })
+ok(rvSr.ok && readDb().reviews[0].barberId === 'besir', 'the same device can review the other barber (Besir)')
+const rvBoth = await Promise.all([1, 2].map(() => tryRv({ name: 'Dren K.', barberId: 'besir' }, 'dv-race')))
+ok(rvBoth.filter((x) => x.ok).length === 1, 'two simultaneous identical submissions → only one is saved')
+await tryRv({ name: 'Mira P.' }, 'dv-flood')
+await tryRv({ name: 'Mira P.', barberId: 'besir' }, 'dv-flood')
+updateDb((d) => {
+  // a third review from that device an hour ago would be allowed; within the hour the 4th is refused
+  d.reviews.push({ ...d.reviews[0], id: 'flood3', barberId: 'yusuf', authorName: 'Someone', deviceId: 'dv-flood', createdAt: new Date(T0 - 60_000).toISOString() })
+})
+rvSr = await tryRv({ name: 'Other Name', barberId: 'yusuf' }, 'dv-flood')
+ok(!rvSr.ok && rvSr.error === 'rate_limited', 'more than 3 reviews per hour from one device are refused (mass submissions)')
+updateDb((d) => {
+  // keep only the first Yusuf review for the checks below
+  d.reviews = d.reviews.filter((r) => r.id === rvStored.id)
+  d.reviews[0].categories = { quality: 5, overall: 4 }
+})
 
 // moderation rights
 const rvOwnerS = { userId: readDb().accounts.find((a) => a.role === 'owner')!.id, role: 'owner' as const }
@@ -331,7 +326,7 @@ updateDb((d) => {
 })
 ok(R.publicReviews(readDb(), 'yusuf').length === 1 && R.publicReviews(readDb(), 'besir').length === 0, 'an approved review shows for Yusuf only')
 const rvPub = R.publicReviews(readDb())[0] as unknown as Record<string, unknown>
-ok(!('clientId' in rvPub) && !('appointmentId' in rvPub), 'the public view has no customer id or appointment')
+ok(!('clientId' in rvPub) && !('appointmentId' in rvPub) && !('deviceId' in rvPub) && rvPub.verified === false, 'the public view has no customer id, appointment or device id; it is not labelled verified')
 // more approved reviews to check the average: 5, 4, 2 → 3.7; a rejected 1 does not count
 updateDb((d) => {
   const mk = (rating: number, status: 'approved' | 'rejected' | 'pending', id: string) => ({ ...d.reviews[0], id, appointmentId: `x-${id}`, rating, status, categories: {} })
@@ -352,6 +347,7 @@ updateDb((d) => {
 })
 const rvScoped = scopeForBarber(readDb(), 'besir', rvBarberS.userId)
 ok(rvScoped.reviews.length === 1 && rvScoped.reviews.every((r) => r.barberId === 'besir' && r.status === 'approved'), "Besir's dashboard data holds only his own approved reviews")
+ok(rvScoped.reviews.every((r) => !('deviceId' in r)), 'Besir does not receive the anti-spam device ids')
 
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

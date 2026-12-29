@@ -173,7 +173,7 @@ export function scopeForBarber(raw: DemoData, barberId: BarberId, userId: string
     clients: raw.clients.filter((c) => clientIds.has(c.id)),
     audit: [],
     // only his own reviews, and only the published ones (moderation is the owner's)
-    reviews: (raw.reviews ?? []).filter((r) => r.barberId === barberId && r.status === 'approved'),
+    reviews: (raw.reviews ?? []).filter((r) => r.barberId === barberId && r.status === 'approved').map(({ deviceId: _d, ...r }) => r),
     // the owner's cash count and daily closings are never sent to a barber
     closings: [],
     // nor the shop-wide booking rules (his own ON/OFF rules come with his own profile)

@@ -208,32 +208,65 @@ begin
   return v_id;
 end $$;
 
--- ——— verified reviews ———
+-- ——— customer reviews (no booking code; customer-submitted, not verified) ———
+-- One reviews table for both kinds: appointment_id is only set on older, appointment-linked reviews.
 create type review_status as enum ('pending','approved','rejected');
 create table reviews (
   id uuid primary key default gen_random_uuid(),
-  appointment_id uuid not null unique references appointments,   -- one review per appointment
-  barber_id text not null references barbers,                     -- copied from the appointment, never from the client
-  customer_id uuid not null references customers,
-  author_name text not null,                                      -- first name + last initial
+  source text not null default 'customer' check (source in ('customer','appointment')),
+  appointment_id uuid references appointments,                    -- optional (older reviews only)
+  barber_id text not null references barbers,
+  author_name text not null check (char_length(btrim(author_name)) between 2 and 40),
   rating int not null check (rating between 1 and 5),
   categories jsonb not null default '{}',
-  comment text not null check (char_length(comment) between 10 and 1000),
+  comment text not null default '' check (char_length(comment) <= 1000),
   comment_hidden boolean not null default false,
   status review_status not null default 'pending',
+  lang text,
+  submitter_hash text,                                             -- sha256(ip + daily salt) from the edge function; never exposed
   created_at timestamptz not null default now(),
   moderated_at timestamptz, moderated_by uuid references auth.users
 );
+create unique index reviews_one_per_appointment on reviews (appointment_id) where appointment_id is not null;
+create index reviews_rate on reviews (submitter_hash, created_at);
 alter table reviews enable row level security;
+-- Yusuf: read and moderate everything
 create policy owner_all on reviews for all using (my_role() = 'owner') with check (my_role() = 'owner');
+-- Besir: read only his own published reviews; no insert / update / delete policy for him
 create policy barber_own_published on reviews for select using (barber_id = my_barber_id() and status = 'approved');
--- public: only approved reviews, safe columns (no customer or appointment ids)
+-- anon / customers: NO table access. They write only through submit_review(), read only public_reviews.
 create view public_reviews as
-  select id, barber_id, author_name, rating, categories, case when comment_hidden then '' else comment end as comment, created_at
+  select id, barber_id, author_name, rating, case when comment_hidden then '' else comment end as comment,
+         created_at, appointment_id is not null as verified
   from reviews where status = 'approved';
 grant select on public_reviews to anon;
--- submit_review(ref, phone | code, barber_id, rating, categories, comment): SECURITY DEFINER, verifies the
--- booking proof, status completed (= paid), not cancelled / no-show, barber matches, no review yet; inserts pending.
+create view public_review_stats as
+  select barber_id, count(*) as review_count, round(avg(rating)::numeric, 1) as average
+  from reviews where status = 'approved' group by barber_id;
+grant select on public_review_stats to anon;
+
+-- Called ONLY by the server function (Netlify / Supabase Edge) with the service role, after it has
+-- checked a CAPTCHA token (e.g. Cloudflare Turnstile), the honeypot and the fill time, and computed
+-- p_submitter from the client IP. Not granted to anon: browsers cannot call it directly.
+create function submit_review(p_barber text, p_name text, p_rating int, p_comment text, p_lang text, p_submitter text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_name text := regexp_replace(btrim(coalesce(p_name,'')), '\s+', ' ', 'g');
+        v_comment text := btrim(coalesce(p_comment,''));
+begin
+  if not exists (select 1 from barbers where id = p_barber and active) then raise exception 'barber'; end if;
+  if char_length(v_name) not between 2 and 40 or v_name !~ '^[[:alpha:]][[:alpha:] .''’-]*$' then raise exception 'name'; end if;
+  if p_rating is null or p_rating not between 1 and 5 then raise exception 'rating'; end if;
+  if char_length(v_comment) > 1000 then raise exception 'comment'; end if;
+  if v_comment ~* '(https?://|www\.|[^[:space:]@]+@[^[:space:]@]+\.[a-z]{2,})' or v_comment ~ '([0-9][ ./-]?){7,}' then raise exception 'links'; end if;
+  perform pg_advisory_xact_lock(hashtext('review:' || coalesce(p_submitter, '')));
+  if (select count(*) from reviews where submitter_hash = p_submitter and created_at > now() - interval '1 hour') >= 3 then raise exception 'rate_limited'; end if;
+  if exists (select 1 from reviews where barber_id = p_barber and created_at > now() - interval '24 hours'
+             and (submitter_hash = p_submitter or lower(author_name) = lower(v_name))) then raise exception 'duplicate'; end if;
+  insert into reviews (source, barber_id, author_name, rating, comment, lang, submitter_hash)
+  values ('customer', p_barber, v_name, p_rating, v_comment, p_lang, p_submitter) returning id into v_id;
+  return v_id;  -- status 'pending' until Yusuf approves
+end $$;
+revoke all on function submit_review(text, text, int, text, text, text) from public, anon, authenticated;
 
 -- ——— booking availability (global “No bookings”) and barber ON/OFF ———
 create type availability_effect as enum ('off','on');

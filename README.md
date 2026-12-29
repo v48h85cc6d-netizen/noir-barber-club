@@ -97,7 +97,7 @@ Free times respect shop hours (Mon–Sat 09:00–20:00, Sunday closed), each bar
 - **Appointments:** day board or list for both barbers; create, edit, cancel, no-show, record cash; customer details and history.
 - **Availability:** global booking availability (*No bookings* on one date or every chosen weekday) and Yusuf's / Besir's ON/OFF (one-time and recurring days off). Rules can be edited, paused, deleted and restored. Before closing a day that already has appointments, a warning lists them; nothing is cancelled. See *Availability* below.
 - **Daily closing:** Yusuf's revenue, Besir's revenue, total business revenue, paid / unpaid / cancelled / no-show counts, **Count physical cash** (expected vs. counted, difference: *Cash balanced*, *Extra cash +X*, *Cash shortage −X*), optional notes, a review step and **Confirm daily closing**. Saved closings are kept as history; a later change is a separate *correction* with a reason. Payment records are never changed by a closing.
-- **Reviews:** verified reviews per barber with averages; approve, reject, hide text, delete.
+- **Reviews:** customer reviews per barber with averages (approved reviews only); approve, reject, hide text, delete.
 - **Finances:** total and per barber, by day / week / month, per service, and payment history.
 - **Customers:** search, edit, private notes, visit history.
 - **Barbers & hours:** hours per weekday, weekly breaks, blocked days or times (with a warning if existing appointments are affected), and profile.
@@ -115,6 +115,10 @@ Free times respect shop hours (Mon–Sat 09:00–20:00, Sunday closed), each bar
 - *Barber OFF* (Yusuf or Besir): that barber has no working time that day, so he cannot be booked; the other barber stays bookable. Both OFF = nobody can be booked.
 - One-time dates and recurring weekdays (until changed or removed). A one-time *ON* re-opens a single date of a recurring rule. Two active recurring rules may not share a weekday. Every rule stores who created and last changed it, and when.
 - Existing appointments are never cancelled or changed by availability rules.
+
+**Customer reviews** — *Write a review* on a barber's profile (or in the Reviews section) opens one short form: barber (preselected, can be switched), name, 1–5 stars, optional comment. No booking reference or code. The review is saved as **pending** and labelled *Customer review* (not *verified*); it appears under that barber only after Yusuf approves it, with the name, stars, comment and date. Count and average use approved reviews only. Anti-spam in the demo: hidden honeypot field, at least 3 s to fill the form, max 3 reviews per hour per device, one review per barber per device and per name within 24 h, no links / e-mail addresses / phone numbers. Yusuf approves, rejects, hides text or deletes; Besir sees his own published reviews only and cannot moderate. In the demo the device limits can be bypassed by clearing the browser storage — real protection needs the server side (see `docs/PHASE2_SUPABASE.md`).
+
+**Barber photos** — Yusuf's and Besir's own black-and-white portraits (`public/barbers/{yusuf,besir}-{480,768,1080}.webp`) are used on the barber cards, the booking barber step, the reviews, the review form and the dashboards.
 
 **Background music** — `public/audio/yusuf-barber-background.mp3` (the supplied track) plays on the **public website only**, from the visitor's first click or tap (browsers do not allow sound before that). One audio element for the whole visit, looping, never restarted while moving between sections or opening booking / dialogs. No player controls. Never loaded on `/login` or the dashboards. The path is root-relative, so it works on any Netlify / Vercel address and the final domain. Code: `src/lib/backgroundMusic.ts`. Licensing the commercial track for business use is the shop's responsibility.
 
@@ -134,7 +138,7 @@ The visitor's choice is remembered (`localStorage` key `yb.locale`). Each staff 
 | Booking flow, totals, availability, no double booking | ✅ Working **inside one browser** | Shared database so all customers and devices see the same calendar |
 | Reference + phone / code lookup and cancellation | ✅ Working inside one browser | Server-side lookup (customers on other devices) |
 | Dashboards, schedules, services, cash, daily closing, finances | ✅ Working on the demo data in this browser | Real persistence; Yusuf and Besir on their own phones see the same data |
-| Verified reviews (submit, moderate, averages) | ✅ Working inside one browser | `reviews` table + `submit_review` RPC + RLS (drafted, not run) |
+| Customer reviews (submit without booking code, moderate, averages) | ✅ Working inside one browser | `reviews` table + `submit_review` behind a server function with CAPTCHA and IP rate limit + RLS (drafted, not run). **Until then a review written on one device is not seen on others** |
 | Availability (No bookings, barber ON/OFF) | ✅ Working inside one browser: the customer calendar and the booking function honour it | `availability_rules` table + RLS + checks in `create_booking` (drafted, not run). **Until then a rule set on Yusuf's phone does not reach customers on other devices** |
 | Daily cash closing | ✅ Working inside one browser, owner only | `daily_closings` table + `confirm_daily_closing` RPC (drafted, not run) |
 | Staff login, Remember me, Logout | ⚠️ Demo only (not secure): the policy and flows work | Supabase Auth (same policy, real tokens) |

@@ -152,7 +152,9 @@ Clearing browser data, or switching browser or device, starts again from the sam
 
 ## Placeholders to replace before going live
 
-`src/data/site.ts` still has the **template's address and phone**, which are not Yusuf Barber's (the Instagram and TikTok links are the real ones). The template's rating and sample reviews were removed: ratings now come only from real, approved reviews. The other figures in the *Club* section (years, haircuts) are still template numbers. The address also appears in the confirmation email. Set the real ones, then set `demoContent: false`.
+**Location:** one central setting, `site.location` in `src/data/site.ts`: the official Apple Maps link (`https://maps.apple/p/br4HFrJd80pVoX`) and `address: null`. Every *Get directions* / *Open in Apple Maps* link (Find us, map card, footer, menu) and the confirmation email use it. No street address is shown because none could be verified from the link; set `address` to the confirmed postal address and it appears everywhere automatically. No map is embedded (the map card is a decorative graphic that opens Apple Maps).
+
+`src/data/site.ts` still has the **template's phone number** (+31 …), which is not Yusuf Barber's (the Instagram and TikTok links are the real ones). The template's rating and sample reviews were removed: ratings now come only from real, approved reviews. The other figures in the *Club* section (years, haircuts) are still template numbers. Set the real ones, then set `demoContent: false`.
 
 ## Project structure
 

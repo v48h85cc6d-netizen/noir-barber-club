@@ -45,6 +45,9 @@ function load(): DemoData {
         if (parsed && parsed.version === DATA_VERSION && Array.isArray(parsed.accounts)) {
           // data saved before reviews existed: add the (empty) list, keep everything else
           if (!Array.isArray(parsed.reviews)) parsed.reviews = []
+          if (!Array.isArray(parsed.closings)) parsed.closings = []
+          // the manual Start / In chair steps were removed: such appointments are simply booked (no record is deleted)
+          for (const a of parsed.appointments ?? []) if (a.status === 'arrived' || a.status === 'in_chair') a.status = 'confirmed'
           return parsed
         }
       }

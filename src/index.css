@@ -23,6 +23,26 @@
 }
 
 @layer base {
+  /*
+   * No accidental zoom (site, booking, login and both dashboards):
+   * - touch-action: manipulation removes double-tap zoom but keeps scrolling,
+   *   sideways swipes, sliders and taps working normally
+   * - the text size never auto-inflates on rotation
+   * - on touch screens form fields use at least 16px text, because iOS Safari
+   *   zooms the whole page in when a smaller field gets focus
+   */
+  html {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  @media (pointer: coarse) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    textarea,
+    select {
+      font-size: max(16px, 1em) !important;
+    }
+  }
   html {
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;

@@ -7,13 +7,12 @@ import {
   CheckCheck,
   CircleDashed,
   Clock,
-  Footprints,
-  Scissors,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { Img } from '../components/Img'
-import type { AppointmentStatus } from './data/types'
+import type { Appointment } from './data/types'
+import { apptState, type ApptState } from './data/select'
 import type { Refusal, Result } from './data/store'
 import { useAdminT } from './i18n'
 
@@ -71,23 +70,24 @@ export function Kpi({ label, value, hint, accent }: { label: string; value: Reac
 
 /* ———————————————————— status ———————————————————— */
 
-const STATUS: Record<AppointmentStatus, { icon: LucideIcon; cls: string }> = {
-  booked: { icon: CircleDashed, cls: 'border-paper/15 bg-white/70 text-paper/70' },
-  confirmed: { icon: Check, cls: 'border-[#3f74b8]/30 bg-[#3f74b8]/[0.08] text-[#2b5a96]' },
-  arrived: { icon: Footprints, cls: 'border-[#b8935a]/40 bg-[#d2b07a]/15 text-[#7a5c2b]' },
-  in_chair: { icon: Scissors, cls: 'border-[#c9a46b] bg-[#d2b07a] text-[#1f1e1c]' },
-  completed: { icon: CheckCheck, cls: 'border-[#2f8f62]/30 bg-[#2f8f62]/[0.08] text-[#1f6e48]' },
+const STATE: Record<ApptState, { icon: LucideIcon; cls: string }> = {
+  scheduled: { icon: Clock, cls: 'border-[#3f74b8]/30 bg-[#3f74b8]/[0.08] text-[#2b5a96]' },
+  paid: { icon: CheckCheck, cls: 'border-[#2f8f62]/30 bg-[#2f8f62]/[0.08] text-[#1f6e48]' },
+  unpaid: { icon: CircleDashed, cls: 'border-[#c9932c]/45 bg-[#f3c969]/20 text-[#83570a]' },
   no_show: { icon: Ban, cls: 'border-[#b84a66]/30 bg-[#b84a66]/[0.07] text-[#9a3550]' },
   cancelled: { icon: X, cls: 'border-paper/10 text-paper/40 line-through decoration-paper/30' },
 }
 
-export function StatusPill({ status, size = 'sm' }: { status: AppointmentStatus; size?: 'sm' | 'md' }) {
+/** The state of an appointment (scheduled / paid / unpaid / cancelled / no-show), always icon + text. */
+export function StatePill({ a, size = 'sm' }: { a: Appointment; size?: 'sm' | 'md' }) {
   const { t } = useAdminT()
-  const s = STATUS[status]
+  const now = useNow()
+  const state = apptState(a, now)
+  const s = STATE[state]
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border ${size === 'md' ? 'px-3 py-1.5 text-xs' : 'px-2.5 py-1 text-[0.7rem]'} font-medium ${s.cls}`}>
+    <span data-state={state} className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border ${size === 'md' ? 'px-3 py-1.5 text-xs' : 'px-2.5 py-1 text-[0.7rem]'} font-medium ${s.cls}`}>
       <s.icon className="size-3" strokeWidth={2} aria-hidden />
-      {t.status[status]}
+      {t.state[state]}
     </span>
   )
 }
@@ -335,6 +335,13 @@ export function useAct() {
     details: c.details,
     not_completed: c.notCompleted,
     paid: c.paidLocked,
+    already_paid: c.alreadyPaid,
+    not_started_pay: c.notStartedPay,
+    day_closed: c.dayClosed,
+    already_closed: c.alreadyClosed,
+    future_day: c.futureDay,
+    amount: c.amount,
+    note_required: c.noteRequired,
   }
   return (r: Result, okText?: string) => {
     if (r.ok) toast(okText ?? c.savedDemo)

@@ -204,7 +204,7 @@ const list = readDb().appointments.filter((a) => ids.includes(a.id))
 const paidAmount = list.find((a) => a.payment)!.payment!.amount
 ok(revenueOf(list) === paidAmount, `revenue counts only the completed + paid appointment (${paidAmount} MKD)`)
 const s = summary(list)
-ok(s.unpaid === 1 && s.completed === 2, 'summary: 2 completed, 1 of them unpaid')
+ok(s.unpaid === 1 && s.paid === 1, 'summary: 1 paid, 1 unpaid (old "completed" without cash counts as unpaid)')
 
 /* ——— verified reviews ——— */
 const R = await import('../src/demo/reviews')

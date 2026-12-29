@@ -174,6 +174,7 @@ export interface DemoData {
   settings: Settings
   /** customer reviews of the barbers (verified: one per completed appointment) */
   reviews: Review[]
+  closings: DailyClosing[]
 }
 
 export type ReviewStatus = 'pending' | 'approved' | 'rejected'
@@ -223,4 +224,34 @@ export interface MailStatus {
   sent: number
   /** provider message id of the last accepted email */
   id?: string
+}
+
+/**
+ * Yusuf's confirmed end-of-day cash count. Never edited after saving: a
+ * correction is a NEW record (revision + 1) that points at the one it
+ * supersedes, so the history is kept. Payment records are never changed by a
+ * closing.
+ */
+export interface DailyClosing {
+  id: string
+  /** Business date, YYYY-MM-DD (local). */
+  date: string
+  revision: number
+  supersedes?: string
+  /** Sum of the recorded cash payments of that day, at confirmation time. */
+  expected: number
+  /** Cash physically counted by Yusuf. */
+  actual: number
+  /** actual − expected */
+  difference: number
+  /** Revenue per barber id (recorded cash only). */
+  revenue: Record<string, number>
+  total: number
+  paidCount: number
+  unpaidCount: number
+  cancelledCount: number
+  noShowCount: number
+  notes: string
+  confirmedBy: { userId: string; name: string }
+  confirmedAt: string
 }

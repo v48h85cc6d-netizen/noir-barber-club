@@ -39,13 +39,59 @@ export function inRange(list: Appointment[], from: Date, to: Date) {
 }
 
 export const isLive = (a: Appointment) => a.status !== 'cancelled'
-/** Waiting to happen: booked or confirmed. */
-export const isPending = (a: Appointment) => a.status === 'booked' || a.status === 'confirmed'
-/** Collected revenue: ONLY completed appointments with the cash recorded. Cancelled and unpaid never count. */
-export const isCollected = (a: Appointment) => a.status === 'completed' && !!a.payment
+
+/**
+ * What an appointment IS for the shop, worked out from the record — nobody
+ * presses Start, Finish or Completed:
+ *  - paid:      the cash was recorded (the only thing that counts as revenue)
+ *  - cancelled / no_show: set by staff
+ *  - unpaid:    the appointment time is over (or it was marked completed in
+ *               the old workflow) and no cash has been recorded
+ *  - scheduled: still ahead or running now, no cash yet
+ */
+export type ApptState = 'scheduled' | 'paid' | 'unpaid' | 'cancelled' | 'no_show'
+export function apptState(a: Appointment, now = new Date()): ApptState {
+  if (a.status === 'cancelled') return 'cancelled'
+  if (a.status === 'no_show') return 'no_show'
+  if (a.payment) return 'paid'
+  if (a.status === 'completed' || endOf(a).getTime() <= now.getTime()) return 'unpaid'
+  return 'scheduled'
+}
+/** Booked and not yet over (no cash recorded). */
+export const isPending = (a: Appointment) => apptState(a) === 'scheduled'
+/** Collected revenue: ONLY recorded cash payments. Scheduled, unpaid, cancelled and no-show appointments never count. */
+export const isCollected = (a: Appointment) => !!a.payment && a.status !== 'cancelled' && a.status !== 'no_show'
 export const revenueOf = (list: Appointment[]) => list.filter(isCollected).reduce((s, a) => s + a.payment!.amount, 0)
-/** Completed, but the cash has not been recorded yet. */
-export const isUnpaid = (a: Appointment) => a.status === 'completed' && !a.payment
+/** The appointment time is over and no cash has been recorded. */
+export const isUnpaid = (a: Appointment) => apptState(a) === 'unpaid'
+/** Running right now (and not cancelled / no-show / paid). */
+export const isRunning = (a: Appointment, now = new Date()) =>
+  apptState(a, now) === 'scheduled' && new Date(a.start).getTime() <= now.getTime()
+
+/** The figures of one business day, always computed from the appointment and payment records. */
+export function dayFigures(data: Pick<DemoData, 'appointments' | 'barbers'>, date: Date, now = new Date()) {
+  const day = data.appointments.filter((a) => sameDay(new Date(a.start), date))
+  const revenue: Record<string, number> = {}
+  for (const b of data.barbers) revenue[b.id] = revenueOf(day.filter((a) => a.barberId === b.id))
+  const total = revenueOf(day)
+  return {
+    day,
+    revenue,
+    total,
+    expected: total,
+    paid: day.filter(isCollected).length,
+    unpaid: day.filter((a) => apptState(a, now) === 'unpaid').length,
+    scheduled: day.filter((a) => apptState(a, now) === 'scheduled').length,
+    cancelled: day.filter((a) => a.status === 'cancelled').length,
+    noShow: day.filter((a) => a.status === 'no_show').length,
+  }
+}
+
+/** Difference of a cash count: actual − expected, and how to call it. */
+export function cashDifference(expected: number, actual: number) {
+  const difference = actual - expected
+  return { difference, kind: difference === 0 ? ('balanced' as const) : difference > 0 ? ('extra' as const) : ('short' as const) }
+}
 
 /** Minutes a barber can be booked on a date (0 when off). */
 export function workMinutes(b: BarberRecord, d: Date) {
@@ -53,17 +99,17 @@ export function workMinutes(b: BarberRecord, d: Date) {
 }
 
 /** Headline numbers for a list of appointments (already scoped to what the viewer may see). */
-export function summary(list: Appointment[]) {
+export function summary(list: Appointment[], now = new Date()) {
   return {
     total: list.length,
     live: list.filter(isLive).length,
-    completed: list.filter((a) => a.status === 'completed').length,
-    pending: list.filter(isPending).length,
+    paid: list.filter(isCollected).length,
+    pending: list.filter((a) => apptState(a, now) === 'scheduled').length,
     cancelled: list.filter((a) => a.status === 'cancelled').length,
     noShow: list.filter((a) => a.status === 'no_show').length,
-    unpaid: list.filter(isUnpaid).length,
+    unpaid: list.filter((a) => apptState(a, now) === 'unpaid').length,
     revenue: revenueOf(list),
-    customers: new Set(list.filter((a) => a.status === 'completed').map((a) => a.clientId)).size,
+    customers: new Set(list.filter(isCollected).map((a) => a.clientId)).size,
   }
 }
 

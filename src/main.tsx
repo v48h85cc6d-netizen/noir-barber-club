@@ -13,6 +13,14 @@ const isStaffLogin = /^\/login\/?$/.test(window.location.pathname)
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 const StaffSignInApp = lazy(() => import('./admin/StaffSignIn'))
 
+// Pinch zoom: iOS Safari ignores user-scalable=no, so its pinch gestures are
+// stopped here (two-finger only — one-finger scrolling, swipes and taps are
+// untouched). Applies to the whole app: website, booking, login, dashboards.
+const stopZoom = (e: Event) => e.preventDefault()
+document.addEventListener('gesturestart', stopZoom, { passive: false })
+document.addEventListener('gesturechange', stopZoom, { passive: false })
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault() }, { passive: false })
+
 const root = createRoot(document.getElementById('root')!)
 
 if (/^\/account(\/|$)/.test(window.location.pathname)) window.history.replaceState(null, '', '/?manage')

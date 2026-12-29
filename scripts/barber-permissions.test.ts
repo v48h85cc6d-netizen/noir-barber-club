@@ -30,8 +30,8 @@ Object.assign(globalThis, {
 })
 
 const { readDb, resetDb } = await import('../src/demo/db')
-const { authorizePayment, authorizeStatusChange, barberStatusCheck, scopeForBarber } = await import('../src/admin/data/store')
-const { revenueOf } = await import('../src/admin/data/select')
+const { authorizeClosing, authorizePayment, authorizeStatusChange, barberOptions, barberStatusCheck, scopeForBarber } = await import('../src/admin/data/store')
+const { apptState, cashDifference, dayFigures, revenueOf } = await import('../src/admin/data/select')
 
 let pass = 0
 let fail = 0
@@ -49,6 +49,8 @@ const now = new Date()
 
 const future = (barberId: string) => d.appointments.find((a) => a.barberId === barberId && a.status === 'booked' && new Date(a.start) > now)!
 const completed = (barberId: string) => d.appointments.find((a) => a.barberId === barberId && a.status === 'completed')!
+// over (or started) and no cash yet: what the barber records the cash for
+const due = (barberId: string) => d.appointments.find((a) => a.barberId === barberId && !a.payment && a.status !== 'cancelled' && a.status !== 'no_show' && new Date(a.start) < now)!
 
 /* ——— status changes ——— */
 ok(authorizeStatusChange(d, owner, future('besir').id, 'cancelled').ok, 'Yusuf may cancel Besir’s appointment')
@@ -57,17 +59,46 @@ ok(authorizeStatusChange(d, besir, future('besir').id, 'cancelled').ok, 'Besir m
 const foreign = authorizeStatusChange(d, besir, future('yusuf').id, 'cancelled')
 ok(!foreign.ok && foreign.reason === 'forbidden', 'Besir may NOT cancel or change Yusuf’s appointment')
 ok(!authorizeStatusChange(d, besir, future('yusuf').id, 'completed').ok, 'Besir may NOT complete Yusuf’s appointment')
+/* ——— no Start / Finish / Completed buttons ——— */
+for (const to of ['arrived', 'in_chair', 'completed'] as const) {
+  ok(!authorizeStatusChange(d, besir, due('besir').id, to).ok, `Besir cannot set “${to}” by hand (workflow removed)`)
+  ok(!authorizeStatusChange(d, owner, due('besir').id, to).ok, `Yusuf cannot set “${to}” by hand either`)
+}
+ok(barberOptions(future('besir'), now).join() === 'cancelled', 'a future booking offers only Cancel')
+ok(barberOptions(due('besir'), now).join() === 'no_show', 'a started, unpaid booking offers only No-show (cash is recorded separately)')
+ok(barberOptions(completed('besir'), now).length === 0, 'a paid appointment offers no status buttons')
+ok(apptState(future('besir'), now) === 'scheduled', 'a future booking is “scheduled”')
+ok(apptState(completed('besir'), now) === 'paid', 'an appointment with cash recorded is “paid”')
+const overNoCash = d.appointments.find((a) => !a.payment && a.status !== 'cancelled' && a.status !== 'no_show' && new Date(a.start).getTime() + a.duration * 60000 < now.getTime())
+ok(!overNoCash || apptState(overNoCash, now) === 'unpaid', 'an appointment whose time is over without cash is “unpaid” (not assumed paid)')
+ok(!d.appointments.some((a) => a.status === 'arrived' || a.status === 'in_chair'), 'the sample data has no manual Start / In-chair states')
 const past = { ...future('besir'), status: 'confirmed' as const, start: new Date(now.getTime() - 3600_000).toISOString() }
 ok(barberStatusCheck(past, 'cancelled', 'besir', now) === 'cancel_after_start', 'Besir cannot cancel an appointment that has already started')
 ok(!authorizeStatusChange(d, { userId: 'u-nobody', role: 'owner' }, future('besir').id, 'cancelled').ok, 'an unknown account is refused')
 ok(!authorizeStatusChange(d, { userId: 'u-besir', role: 'owner' }, future('yusuf').id, 'cancelled').ok, 'Besir claiming the owner role is refused (role re-read from the account)')
 
 /* ——— cash ——— */
-ok(authorizePayment(d, besir, completed('besir').id).ok, 'Besir may record cash for his own completed appointment')
-ok(!authorizePayment(d, besir, completed('yusuf').id).ok, 'Besir may NOT record cash for Yusuf’s appointment')
-ok(authorizePayment(d, owner, completed('besir').id).ok, 'Yusuf may record cash for Besir’s appointment')
-const notDone = authorizePayment(d, owner, future('yusuf').id)
-ok(!notDone.ok && notDone.detail === 'not_completed', 'cash can only be recorded for a completed appointment')
+ok(authorizePayment(d, besir, due('besir').id).ok, 'Besir may record cash for his own started appointment')
+ok(!authorizePayment(d, besir, due('yusuf').id).ok, 'Besir may NOT record cash for Yusuf’s appointment')
+ok(authorizePayment(d, owner, due('besir').id).ok, 'Yusuf may record cash for Besir’s appointment')
+const twice = authorizePayment(d, owner, completed('yusuf').id)
+ok(!twice.ok && twice.detail === 'already_paid', 'cash can never be recorded twice for one appointment')
+const early = authorizePayment(d, owner, future('yusuf').id)
+ok(!early.ok && early.detail === 'not_started_pay', 'cash cannot be recorded before the appointment starts')
+const cx = d.appointments.find((a) => a.status === 'cancelled')!
+ok(!authorizePayment(d, owner, cx.id).ok, 'no cash on a cancelled appointment')
+
+/* ——— daily closing ——— */
+ok(authorizeClosing(d, owner).ok, 'Yusuf may confirm the daily closing')
+ok(!authorizeClosing(d, besir).ok, 'Besir may NOT confirm the daily closing')
+ok(!authorizeClosing(d, { userId: 'u-besir', role: 'owner' }).ok, 'Besir claiming the owner role cannot close the day')
+const fig = dayFigures(d, new Date(now.getTime() - 86400000 * 3), now)
+ok(fig.expected === fig.total && fig.total === Object.values(fig.revenue).reduce((x, y) => x + y, 0), `expected cash = Yusuf + Besir = total (${fig.total} MKD)`)
+ok(fig.total === fig.day.filter((a) => a.payment && a.status !== 'cancelled').reduce((x, a) => x + a.payment!.amount, 0), 'expected cash is the sum of the recorded payments only')
+ok(cashDifference(12500, 12500).difference === 0 && cashDifference(12500, 12500).kind === 'balanced', '12,500 counted of 12,500 → 0, balanced')
+ok(cashDifference(12500, 12700).difference === 200 && cashDifference(12500, 12700).kind === 'extra', '12,700 counted of 12,500 → +200, extra cash')
+ok(cashDifference(12500, 12300).difference === -200 && cashDifference(12500, 12300).kind === 'short', '12,300 counted of 12,500 → −200, shortage')
+ok(scopeForBarber(d, 'besir', 'u-besir').closings.length === 0, 'Besir receives no daily closings')
 
 /* ——— financial privacy: what Besir’s screen receives ——— */
 const mine = scopeForBarber(d, 'besir', 'u-besir')

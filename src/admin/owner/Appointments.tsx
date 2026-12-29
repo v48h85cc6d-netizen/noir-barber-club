@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { useStore } from '../data/store'
-import type { Appointment, AppointmentStatus, BarberId } from '../data/types'
-import { sameDay, startOfDay } from '../data/select'
+import type { Appointment, BarberId } from '../data/types'
+import { apptState, sameDay, startOfDay, type ApptState } from '../data/select'
 import { clientName, toKey } from '../../demo/bookings'
 import { useAdminT } from '../i18n'
 import { Btn, Card, Empty, PageHeader, Segmented, Select, inputCls } from '../ui'
 import { AppointmentForm, AppointmentSheet, ApptRow, CompactApptList, DayBoard, DayPicker } from '../appointments'
 
-const STATUSES: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair', 'completed', 'no_show', 'cancelled']
+const STATES: ApptState[] = ['scheduled', 'paid', 'unpaid', 'no_show', 'cancelled']
 
 /** All appointments of both barbers: a day board or a searchable list. */
 export function Appointments() {
@@ -17,7 +17,7 @@ export function Appointments() {
   const [view, setView] = useState<'day' | 'list'>('day')
   const [date, setDate] = useState(() => new Date())
   const [barber, setBarber] = useState<'all' | BarberId>('all')
-  const [status, setStatus] = useState<'all' | AppointmentStatus>('all')
+  const [status, setStatus] = useState<'all' | ApptState>('all')
   const [when, setWhen] = useState<'upcoming' | 'past'>('upcoming')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<Appointment | null>(null)
@@ -29,7 +29,7 @@ export function Appointments() {
     const needle = q.trim().toLowerCase()
     return data.appointments
       .filter((a) => barber === 'all' || a.barberId === barber)
-      .filter((a) => status === 'all' || a.status === status)
+      .filter((a) => status === 'all' || apptState(a) === status)
       .filter((a) => (view === 'day' ? sameDay(new Date(a.start), date) : when === 'upcoming' ? a.start >= today : a.start < today))
       .filter((a) => {
         if (!needle) return true
@@ -72,9 +72,9 @@ export function Appointments() {
         </Select>
         <Select value={status} label={t.appts.allStatuses} onChange={(v) => setStatus(v as typeof status)}>
           <option value="all">{t.appts.allStatuses}</option>
-          {STATUSES.map((s) => (
+          {STATES.map((s) => (
             <option key={s} value={s}>
-              {t.status[s]}
+              {t.state[s]}
             </option>
           ))}
         </Select>

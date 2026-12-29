@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useStore } from '../data/store'
 import type { Appointment, BarberRecord } from '../data/types'
-import { isCollected, revenueOf, sameDay } from '../data/select'
+import { apptState, isCollected, revenueOf, sameDay } from '../data/select'
 import { useAdminT } from '../i18n'
 import { Card, Kpi, useNow } from '../ui'
 import { AppointmentSheet, ApptRow, CompactApptList, DayBoard } from '../appointments'
 
-/** Besir's day: his appointments in order, one tap to move the status on and record the cash. */
+/** Besir's day: his schedule, who is next, and recording the cash (no Start / Finish steps). */
 export function Today({ me }: { me: BarberRecord }) {
   const { t, fmt, money } = useAdminT()
   const { data } = useStore()
@@ -15,8 +15,10 @@ export function Today({ me }: { me: BarberRecord }) {
   // the store only gives a barber his own appointments
   const today = data.appointments.filter((a) => sameDay(new Date(a.start), now)).sort((a, b) => a.start.localeCompare(b.start))
   const live = today.filter((a) => a.status !== 'cancelled')
-  const done = live.filter((a) => a.status === 'completed').length
-  const next = live.find((a) => ['booked', 'confirmed', 'arrived', 'in_chair'].includes(a.status))
+  const paid = today.filter(isCollected).length
+  const unpaid = today.filter((a) => apptState(a, now) === 'unpaid').length
+  // the customer in the chair now, otherwise the next one to come (from the clock — no Start button)
+  const next = live.find((a) => apptState(a, now) === 'scheduled')
 
   return (
     <div className="space-y-5">
@@ -41,8 +43,8 @@ export function Today({ me }: { me: BarberRecord }) {
       )}
       <CompactApptList list={today} onOpen={setOpen} title={t.appts.countTitle(live.length)} empty={t.bApp.nothing} />
       <div className="grid grid-cols-2 gap-3">
-        <Kpi label={t.overview.todayAppointments} value={fmt.number(live.length)} hint={t.bApp.done(done, live.length)} />
-        <Kpi label={t.bApp.collectedToday} value={money(revenueOf(today))} hint={t.appts.count(today.filter(isCollected).length)} accent />
+        <Kpi label={t.overview.todayAppointments} value={fmt.number(live.length)} hint={t.bApp.done(paid, live.length)} />
+        <Kpi label={t.bApp.collectedToday} value={money(revenueOf(today))} hint={unpaid ? t.overview.unpaidToday(unpaid) : t.appts.count(paid)} accent />
       </div>
       <p className="text-center text-xs text-paper/45">{t.bApp.privacy}</p>
       <AppointmentSheet appt={open} onClose={() => setOpen(null)} />

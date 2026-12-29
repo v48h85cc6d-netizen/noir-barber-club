@@ -80,13 +80,15 @@ export function Overview() {
           <div className="grid grid-cols-2 gap-3">
             <Kpi label={t.overview.todayAppointments} value={fmt.number(todayLive.length)} />
             <Kpi label={t.overview.customers} value={fmt.number(data.clients.length)} hint={t.overview.customersHint(s.customers)} />
-            <Kpi label={t.overview.completed} value={fmt.number(s.completed)} />
+            <Kpi label={t.overview.paid} value={fmt.number(s.paid)} />
+            <Kpi label={t.overview.unpaid} value={fmt.number(s.unpaid)} />
             <Kpi label={t.overview.pending} value={fmt.number(s.pending)} />
-            <Kpi label={t.overview.cancelled} value={fmt.number(s.cancelled)} />
+            <Kpi label={t.overview.cancelled} value={fmt.number(s.cancelled)} hint={s.noShow ? t.overview.noShowHint(s.noShow) : undefined} />
             <Kpi label={t.overview.revenue} value={money(s.revenue)} hint={t.overview.revenueHint} accent />
             {data.barbers.map((b) => (
               <Kpi key={b.id} label={t.overview.barberRevenue(b.name)} value={money(revenueOf(list.filter((a) => a.barberId === b.id)))} />
             ))}
+            <Kpi label={t.overview.businessRevenue} value={money(s.revenue)} />
           </div>
         </div>
       </div>

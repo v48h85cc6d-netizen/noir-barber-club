@@ -101,6 +101,7 @@ export function createDemoData(now = new Date(), opts: { empty?: boolean } = {})
     services,
     audit: [],
     reviews: [],
+    closings: [],
     settings: { bookingWindowDays: 21, cancellationHours: 0, bufferMinutes: 0 },
   }
   if (opts.empty) return { ...base, empty: true }
@@ -140,7 +141,7 @@ export function createDemoData(now = new Date(), opts: { empty?: boolean } = {})
           if (endAt < now) {
             const x = r()
             status = x < 0.04 ? 'no_show' : x < 0.1 ? 'cancelled' : 'completed'
-          } else if (start <= now) status = 'in_chair'
+          } else if (start <= now) status = 'confirmed'
           else if (offset === 0 && start.getTime() - now.getTime() < 40 * 60000) status = 'confirmed'
           else status = r() < 0.5 ? 'confirmed' : 'booked'
           const price = items.reduce((s, x) => s + x.price, 0)
@@ -148,6 +149,8 @@ export function createDemoData(now = new Date(), opts: { empty?: boolean } = {})
           const byOwner = b.id === OWNER_BARBER_ID
           // most completed appointments were paid in cash; a few from today and yesterday are still open for the daily closing
           const paid = status === 'completed' && (offset < -1 || r() < 0.75)
+          // nobody presses "completed" any more: an appointment without cash stays as booked (shown as unpaid once over)
+          if (status === 'completed' && !paid) status = 'confirmed'
           const src = r()
           appointments.push({
             id: `a${++n}`,

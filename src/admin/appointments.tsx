@@ -1,24 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Banknote, ChevronRight, Mail, Pencil, Phone, RotateCw, Search, Undo2, X } from 'lucide-react'
+import { Banknote, ChevronRight, Mail, Pencil, Phone, RotateCcw, RotateCw, Search, Undo2, UserX, X } from 'lucide-react'
 import { barberOptions, useStore, type AppointmentInput } from './data/store'
-import type { Appointment, AppointmentStatus, BarberId, BookingSource } from './data/types'
-import { endOf, hhmm, sameDay, toMin, workMinutes } from './data/select'
+import type { Appointment, BarberId, BookingSource } from './data/types'
+import { apptState, endOf, hhmm, isRunning, sameDay, toMin, workMinutes, type ApptState } from './data/select'
 import { clientName, fromKey, slotsForBarber, toKey, workWindows } from '../demo/bookings'
 import { useAdminT } from './i18n'
-import { BarberAvatar, Btn, Empty, Field, Segmented, Select, Sheet, StatusPill, Tag, inputCls, useAct, useNow, useToast } from './ui'
+import { BarberAvatar, Btn, Empty, Field, Segmented, Select, Sheet, StatePill, Tag, inputCls, useAct, useNow, useToast } from './ui'
 import { sendConfirmation } from '../booking/mail'
 
-const ALL: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair', 'completed', 'no_show', 'cancelled']
-/** The usual order of work at the chair; the first allowed one is offered as the big button. */
-const FLOW: AppointmentStatus[] = ['confirmed', 'arrived', 'in_chair', 'completed']
-
-/** Block colours for the day board, by status (the label is always shown too). */
-export const BLOCK: Record<AppointmentStatus, string> = {
-  booked: 'border-paper/12 bg-white/90 text-paper/85 shadow-[0_2px_6px_-3px_rgba(31,30,28,0.15)]',
-  confirmed: 'border-[#3f74b8]/30 bg-[#eaf1fa] text-[#1f3f6b]',
-  arrived: 'border-[#b8935a]/45 bg-[#f6ecdb] text-[#5c4420]',
-  in_chair: 'border-[#c9a46b] bg-[#d2b07a] text-[#1f1e1c] shadow-[0_6px_14px_-8px_rgba(168,128,63,0.8)]',
-  completed: 'border-[#2f8f62]/25 bg-[#e8f4ee] text-[#1f5a3d]',
+/** Block colours for the day board, by state (the label is always shown too). */
+export const BLOCK: Record<ApptState, string> = {
+  scheduled: 'border-[#3f74b8]/30 bg-[#eaf1fa] text-[#1f3f6b]',
+  paid: 'border-[#2f8f62]/25 bg-[#e8f4ee] text-[#1f5a3d]',
+  unpaid: 'border-[#c9932c]/45 bg-[#fbf1da] text-[#6b4708]',
   no_show: 'border-[#b84a66]/25 bg-[#f8eaee] text-[#7d2c42]',
   cancelled: 'border-paper/8 bg-transparent text-paper/40 line-through',
 }
@@ -29,11 +23,11 @@ export function useServiceList() {
   return (a: Pick<Appointment, 'items'>) => a.items.map((i) => serviceName(i.serviceId)).join(', ')
 }
 
-/** Allowed status moves for the signed-in person (the store checks again on save). */
-function useOptions(a: Appointment | null) {
+/** Allowed manual moves (cancel, no-show, undo) for the signed-in person; the store checks again on save. */
+function useOptions(a: Appointment | null, now: Date) {
   const { session } = useStore()
   if (!a) return []
-  return session.role === 'owner' ? ALL.filter((s) => s !== a.status) : barberOptions(a)
+  return barberOptions(a, now, session.role === 'owner')
 }
 
 /* ———————————————————— one row in a list ———————————————————— */
@@ -44,7 +38,8 @@ export function ApptRow({ a, onOpen, showBarber, showDate }: { a: Appointment; o
   const services = useServiceList()
   const client = data.clients.find((c) => c.id === a.clientId)
   const barber = data.barbers.find((b) => b.id === a.barberId)
-  const unpaid = a.status === 'completed' && !a.payment
+  const now = useNow()
+  const unpaid = apptState(a, now) === 'unpaid'
   return (
     <li>
       <button type="button" onClick={() => onOpen(a)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition-colors hover:bg-white/70 md:gap-4">
@@ -61,7 +56,7 @@ export function ApptRow({ a, onOpen, showBarber, showDate }: { a: Appointment; o
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <StatusPill status={a.status} />
+          <StatePill a={a} />
           <span className={`text-xs tabular-nums ${unpaid ? 'font-medium text-[#83570a]' : 'text-paper/50'}`}>
             {money(a.payment?.amount ?? a.price)}
             {a.payment ? ` · ${t.pay.paid}` : unpaid ? ` · ${t.pay.unpaid}` : ''}
@@ -84,11 +79,11 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
   const client = a ? data.clients.find((c) => c.id === a.clientId) : undefined
   const barber = a ? data.barbers.find((b) => b.id === a.barberId) : undefined
   const isOwner = session.role === 'owner'
-  const options = useOptions(a)
-  // only forward along the usual flow (never suggest going back)
-  const next = a && !a.payment ? FLOW.slice(FLOW.indexOf(a.status as (typeof FLOW)[number]) + 1).find((s) => options.includes(s)) : undefined
-  // with cash recorded the status is locked (undo the payment first)
-  const others = a?.payment ? [] : options.filter((s) => s !== next && s !== 'cancelled')
+  const now = useNow()
+  const options = useOptions(a, now)
+  const state = a ? apptState(a, now) : 'scheduled'
+  // cash can be recorded from the booked start time on, once, for a booking that was not cancelled / no-show
+  const canPay = !!a && !a.payment && a.status !== 'cancelled' && a.status !== 'no_show' && new Date(a.start).getTime() <= now.getTime()
   const [amount, setAmount] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
   useEffect(() => {
@@ -106,9 +101,8 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
       {a && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusPill status={a.status} size="md" />
+            <StatePill a={a} size="md" />
             <Tag>{t.source[a.source]}</Tag>
-            {a.status === 'completed' && <Tag tone={a.payment ? 'good' : 'warn'}>{a.payment ? t.pay.paid : t.pay.unpaid}</Tag>}
             <Tag tone="gold">{a.ref}</Tag>
           </div>
 
@@ -183,27 +177,8 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
             </div>
           )}
 
-          {/* status — one big "next step" button, the rest small */}
-          {(next || others.length > 0) && (
-            <div>
-              <div className="label mb-2 text-paper/45">{t.appt.changeStatus}</div>
-              {next && (
-                <Btn tone="primary" size="lg" className="mb-2 w-full" onClick={() => act(setStatus(a.id, next), t.appt.statusSaved(t.status[next]))}>
-                  {t.appt.nextStep}: {t.status[next]}
-                </Btn>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {others.map((s) => (
-                  <button key={s} type="button" onClick={() => act(setStatus(a.id, s), t.appt.statusSaved(t.status[s]))} className="rounded-full transition-transform hover:-translate-y-0.5">
-                    <StatusPill status={s} size="md" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* cash */}
-          {a.status === 'completed' && (
+          {/* cash — recording it is the only step: it completes the visit */}
+          {(a.payment || canPay) && (
             <div className="rounded-2xl border border-paper/[0.07] bg-white/60 p-4">
               <div className="label mb-2 flex items-center gap-2 text-paper/45">
                 <Banknote className="size-4" strokeWidth={1.5} /> {t.pay.cash}
@@ -226,29 +201,40 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
                   }}
                 >
                   <Field label={t.pay.amount}>
-                    <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))} className={`${inputCls} w-40 text-lg font-semibold tabular-nums`} />
+                    <input data-testid="pay-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))} className={`${inputCls} w-40 text-lg font-semibold tabular-nums`} />
                   </Field>
-                  <Btn type="submit" tone="gold" size="lg">
+                  <Btn type="submit" tone="gold" size="lg" data-testid="pay-submit">
                     <Banknote className="size-5" strokeWidth={1.5} /> {t.pay.recordShort}
                   </Btn>
+                  <p className="basis-full text-xs text-paper/50">{t.pay.completesVisit}</p>
                 </form>
               )}
             </div>
           )}
-          {!a.payment && a.status !== 'completed' && a.status !== 'cancelled' && a.status !== 'no_show' && <p className="text-xs text-paper/50">{t.pay.onlyCompleted}</p>}
+          {!a.payment && !canPay && state === 'scheduled' && <p className="text-xs text-paper/50">{t.pay.fromStart(hhmm(a.start))}</p>}
 
           {a.status !== 'cancelled' && <MailPanel appt={a} hasEmail={!!client?.email} />}
 
           {a.cancelled && <p className="text-sm text-paper/60">{t.appt.cancelledBy(who(a.cancelled.by, a.cancelled.name), when(a.cancelled.at))}</p>}
 
           <div className="flex flex-wrap gap-2">
-            {isOwner && onEdit && a.status !== 'cancelled' && a.status !== 'completed' && (
+            {isOwner && onEdit && a.status !== 'cancelled' && !a.payment && (
               <Btn onClick={() => onEdit(a)}>
                 <Pencil className="size-4" strokeWidth={1.5} /> {t.appt.edit}
               </Btn>
             )}
+            {options.includes('no_show') && (
+              <Btn onClick={() => window.confirm(t.appt.noShowConfirm) && act(setStatus(a.id, 'no_show'), t.appt.noShowSaved)} data-testid="appt-noshow">
+                <UserX className="size-4" strokeWidth={1.5} /> {t.appt.noShow}
+              </Btn>
+            )}
+            {options.includes('confirmed') && (
+              <Btn onClick={() => act(setStatus(a.id, 'confirmed'), t.appt.restored)} data-testid="appt-restore">
+                <RotateCcw className="size-4" strokeWidth={1.5} /> {a.status === 'cancelled' ? t.appt.reopen : t.appt.undoNoShow}
+              </Btn>
+            )}
             {options.includes('cancelled') && !a.payment && !confirmCancel && (
-              <Btn tone="danger" onClick={() => setConfirmCancel(true)}>
+              <Btn tone="danger" onClick={() => setConfirmCancel(true)} data-testid="appt-cancel">
                 <X className="size-4" /> {t.appt.cancel}
               </Btn>
             )}
@@ -280,7 +266,7 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
                   <li key={h.id} className="flex items-center justify-between gap-3 py-2">
                     <span className="shrink-0 tabular-nums text-paper/60">{fmt.date(new Date(h.start), { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                     <span className="min-w-0 flex-1 truncate">{services(h)}</span>
-                    <StatusPill status={h.status} />
+                    <StatePill a={h} />
                   </li>
                 ))}
               </ul>
@@ -563,8 +549,6 @@ export function useIsPhone() {
   return phone
 }
 
-/** statuses still ahead of the barber today */
-const AHEAD: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair']
 
 /**
  * The visual day schedule: one lane per barber, appointments placed at their
@@ -656,8 +640,9 @@ export function DayBoard({ date, barberIds, onOpen }: { date: Date; barberIds?: 
             if (cur < close) gaps.push([cur, close])
             const list = data.appointments.filter((a) => a.barberId === b.id && sameDay(new Date(a.start), date))
             // the customer in the chair, and the next one still to come (today only)
-            const inChair = isToday ? list.find((a) => a.status === 'in_chair') : undefined
-            const next = isToday ? list.filter((a) => AHEAD.includes(a.status) && a.status !== 'in_chair' && new Date(a.start).getTime() + a.duration * 60_000 > now.getTime()).sort((x, y) => x.start.localeCompare(y.start))[0] : undefined
+            // worked out from the clock — nobody presses Start
+            const inChair = isToday ? list.find((a) => isRunning(a, now)) : undefined
+            const next = isToday ? list.filter((a) => apptState(a, now) === 'scheduled' && new Date(a.start).getTime() > now.getTime()).sort((x, y) => x.start.localeCompare(y.start))[0] : undefined
             return (
               <div key={b.id} className="relative border-t border-paper/[0.06]" style={{ height: laneH }}>
                 {gaps.map(([s, e]) => (
@@ -674,9 +659,9 @@ export function DayBoard({ date, barberIds, onOpen }: { date: Date; barberIds?: 
                       key={a.id}
                       type="button"
                       onClick={() => onOpen(a)}
-                      title={`${hhmm(a.start)} · ${a.duration} ${t.common.min} · ${name} · ${services(a)} · ${t.status[a.status]}`}
+                      title={`${hhmm(a.start)} · ${a.duration} ${t.common.min} · ${name} · ${services(a)} · ${t.state[apptState(a, now)]}`}
                       data-testid="board-appt"
-                      className={`absolute flex flex-col overflow-hidden rounded-xl border text-left transition-[transform,box-shadow] hover:z-10 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-12px_rgba(31,30,28,0.45)] ${phone ? 'inset-y-2.5 gap-1 px-2.5 py-2' : 'inset-y-2 rounded-lg px-2 py-1.5'} ${BLOCK[a.status]} ${a.status === 'cancelled' ? 'z-0 opacity-60' : 'z-[1]'} ${flag ? 'ring-2 ring-[#a5803f] ring-offset-1 ring-offset-[#fbfaf7]' : ''}`}
+                      className={`absolute flex flex-col overflow-hidden rounded-xl border text-left transition-[transform,box-shadow] hover:z-10 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-12px_rgba(31,30,28,0.45)] ${phone ? 'inset-y-2.5 gap-1 px-2.5 py-2' : 'inset-y-2 rounded-lg px-2 py-1.5'} ${BLOCK[apptState(a, now)]} ${a.status === 'cancelled' ? 'z-0 opacity-60' : 'z-[1]'} ${flag ? 'ring-2 ring-[#a5803f] ring-offset-1 ring-offset-[#fbfaf7]' : ''}`}
                       style={{ left: left + (phone ? 2 : 1), width: Math.max(18, a.duration * pxPerMin - (phone ? 5 : 3)) }}
                     >
                       {phone ? (
@@ -728,7 +713,7 @@ export function CompactApptList({ list, onOpen, showBarber, title, aside, empty,
   const now = useNow()
   const [all, setAll] = useState(false)
   const box = useRef<HTMLDivElement>(null)
-  const upcoming = list.filter((a) => AHEAD.includes(a.status) && new Date(a.start).getTime() + a.duration * 60_000 > now.getTime())
+  const upcoming = list.filter((a) => apptState(a, now) === 'scheduled')
   const first = (upcoming.length ? upcoming : list).slice(0, preview)
   const shown = all ? list : first
   const more = list.length > first.length

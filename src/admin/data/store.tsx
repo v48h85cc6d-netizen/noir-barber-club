@@ -2,7 +2,8 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { readDb, resetDb, shortId, updateDb, useDb, withBookingLock } from '../../demo/db'
 import { at, checkTime, clientName, findOrCreateClient, fromKey, toMin, totals, validateDetails, type CustomerDetails } from '../../demo/bookings'
 import { isPhone } from '../../demo/auth'
-import type { Appointment, AppointmentStatus, BarberId, BarberRecord, Block, BookingSource, DemoData, Hours, Role, ServiceRecord, Settings } from './types'
+import type { Appointment, AppointmentStatus, BarberId, BarberRecord, Block, BookingSource, DailyClosing, DemoData, Hours, Role, ServiceRecord, Settings } from './types'
+import { dayFigures } from './select'
 
 /**
  * DEMO STORE — reads and writes the shared demo database (localStorage, see
@@ -20,42 +21,42 @@ export interface Session {
   barberId: BarberId
 }
 
-export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed' | 'paid'
+export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed' | 'paid' | 'already_paid' | 'not_started_pay' | 'day_closed' | 'already_closed' | 'future_day' | 'amount' | 'note_required'
 export type Result = { ok: true } | { ok: false; reason: 'forbidden' | 'invalid'; detail?: Refusal }
 
-/** Status changes a barber may make on their own appointments (the workflow). */
+/**
+ * The only status changes staff make by hand. There is no Start, Finish or
+ * Completed step: recording the cash marks the visit done (see recordPayment).
+ *  - cancelled: before the booked start time (Yusuf: any time while unpaid)
+ *  - no_show:   after the booked start time, while no cash is recorded
+ *  - confirmed: undo a no-show (and, for Yusuf, re-open a cancelled booking)
+ */
 export const BARBER_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
-  booked: ['confirmed', 'arrived', 'cancelled', 'no_show'],
-  confirmed: ['arrived', 'in_chair', 'completed', 'cancelled', 'no_show'],
-  arrived: ['in_chair', 'completed', 'no_show'],
-  in_chair: ['completed'],
-  completed: [],
-  no_show: ['arrived'],
+  booked: ['cancelled', 'no_show'],
+  confirmed: ['cancelled', 'no_show'],
+  arrived: ['cancelled', 'no_show'],
+  in_chair: ['cancelled', 'no_show'],
+  completed: ['no_show'],
+  no_show: ['confirmed'],
   cancelled: [],
 }
+const OWNER_EXTRA: Partial<Record<AppointmentStatus, AppointmentStatus[]>> = { cancelled: ['confirmed'] }
 
-/** Why a barber's status change is refused (each has its own message). */
+/** Why a status change is refused (each has its own message). */
 export type StatusRefusal = 'not_yours' | 'not_in_workflow' | 'cancel_after_start' | 'not_started' | 'not_today'
 
 /**
- * The single source of truth for a BARBER changing an appointment's status:
- *  - only appointments assigned to the barber
- *  - only moves in BARBER_TRANSITIONS
- *  - cancelled: only before the booked start time
- *  - arrived / in the chair: on the day of the appointment
- *  - no-show, or completed WITHOUT having started: only after the booked start time
- *  - in the chair → completed: always
- * Returns null when allowed.
+ * The single source of truth for a status change by staff. Returns null when
+ * allowed. `owner` relaxes only: cancelling after the start time and
+ * re-opening a cancelled booking.
  */
-export function barberStatusCheck(a: Appointment, to: AppointmentStatus, barberId: BarberId | undefined, now = new Date()): StatusRefusal | null {
-  if (!barberId || a.barberId !== barberId) return 'not_yours'
-  if (!BARBER_TRANSITIONS[a.status].includes(to)) return 'not_in_workflow'
+export function barberStatusCheck(a: Appointment, to: AppointmentStatus, barberId: BarberId | undefined, now = new Date(), owner = false): StatusRefusal | null {
+  if (!owner && (!barberId || a.barberId !== barberId)) return 'not_yours'
+  const allowed = [...BARBER_TRANSITIONS[a.status], ...(owner ? (OWNER_EXTRA[a.status] ?? []) : [])]
+  if (!allowed.includes(to)) return 'not_in_workflow'
   const started = new Date(a.start).getTime() <= now.getTime()
-  const sameDay = new Date(a.start).toDateString() === now.toDateString()
-  if (to === 'cancelled' && started) return 'cancel_after_start'
-  if (to === 'completed' && a.status !== 'in_chair' && !started) return 'not_started'
+  if (to === 'cancelled' && started && !owner) return 'cancel_after_start'
   if (to === 'no_show' && !started) return 'not_started'
-  if ((to === 'arrived' || to === 'in_chair') && !sameDay && !started) return 'not_today'
   return null
 }
 
@@ -69,35 +70,60 @@ function actor(data: DemoData, session: Pick<Session, 'userId' | 'role'>) {
 
 /**
  * Authorization for ANY appointment status change. Yusuf (owner) may change
- * every appointment of both barbers; Besir only his own, following the
- * workflow rules above.
+ * appointments of both barbers; Besir only his own. Both follow the rules
+ * above; a paid appointment is locked (the payment has to be undone first).
  */
 export function authorizeStatusChange(data: DemoData, session: Pick<Session, 'userId' | 'role'>, appointmentId: string, to: AppointmentStatus, now = new Date()): Result {
   const a = data.appointments.find((x) => x.id === appointmentId)
   if (!a) return { ok: false, reason: 'invalid', detail: 'not_found' }
   const who = actor(data, session)
   if (!who) return { ok: false, reason: 'forbidden' }
-  if (who.account.role === 'owner') return { ok: true }
-  if (!who.profile) return { ok: false, reason: 'forbidden', detail: 'no_profile' }
+  const owner = who.account.role === 'owner'
+  if (!owner && !who.profile) return { ok: false, reason: 'forbidden', detail: 'no_profile' }
   if (a.status === to) return { ok: true }
-  const refusal = barberStatusCheck(a, to, who.profile.id, now)
+  if (a.payment) return { ok: false, reason: 'invalid', detail: 'paid' }
+  const refusal = barberStatusCheck(a, to, who.profile?.id, now, owner)
   return refusal ? { ok: false, reason: refusal === 'not_yours' ? 'forbidden' : 'invalid', detail: refusal } : { ok: true }
 }
 
-/** Who may record the cash for an appointment: the owner for both barbers, a barber for his own. */
-export function authorizePayment(data: DemoData, session: Pick<Session, 'userId' | 'role'>, appointmentId: string): Result {
+const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** The latest confirmed closing of a business day, if any. */
+export function closingFor(data: Pick<DemoData, 'closings'>, date: Date | string) {
+  const key = typeof date === 'string' ? date : dateKey(date)
+  return (data.closings ?? []).filter((c) => c.date === key).sort((x, y) => y.revision - x.revision)[0]
+}
+
+/**
+ * Who may record the cash for an appointment: the owner for both barbers, a
+ * barber for his own. Only once the appointment has started, never twice,
+ * never for a cancelled or no-show booking. After Yusuf has closed a day only
+ * he can still change that day's payments (shown on the closing page).
+ */
+export function authorizePayment(data: DemoData, session: Pick<Session, 'userId' | 'role'>, appointmentId: string, now = new Date()): Result {
   const a = data.appointments.find((x) => x.id === appointmentId)
   if (!a) return { ok: false, reason: 'invalid', detail: 'not_found' }
   const who = actor(data, session)
   if (!who) return { ok: false, reason: 'forbidden' }
-  if (who.account.role !== 'owner' && (!who.profile || a.barberId !== who.profile.id)) return { ok: false, reason: 'forbidden', detail: 'not_yours' }
-  if (a.status !== 'completed') return { ok: false, reason: 'invalid', detail: 'not_completed' }
+  const owner = who.account.role === 'owner'
+  if (!owner && (!who.profile || a.barberId !== who.profile.id)) return { ok: false, reason: 'forbidden', detail: 'not_yours' }
+  if (a.payment) return { ok: false, reason: 'invalid', detail: 'already_paid' }
+  if (a.status === 'cancelled' || a.status === 'no_show') return { ok: false, reason: 'invalid', detail: 'not_completed' }
+  if (new Date(a.start).getTime() > now.getTime()) return { ok: false, reason: 'invalid', detail: 'not_started_pay' }
+  if (!owner && closingFor(data, new Date(a.start))) return { ok: false, reason: 'forbidden', detail: 'day_closed' }
+  return { ok: true }
+}
+
+/** The daily cash closing: the owner only (role re-read from the account). */
+export function authorizeClosing(data: DemoData, session: Pick<Session, 'userId' | 'role'>): Result {
+  const who = actor(data, session)
+  if (!who || who.account.role !== 'owner') return { ok: false, reason: 'forbidden' }
   return { ok: true }
 }
 
 /** The moves a barber may make right now on an appointment of their own. */
-export function barberOptions(a: Appointment, now = new Date()): AppointmentStatus[] {
-  return BARBER_TRANSITIONS[a.status].filter((to) => barberStatusCheck(a, to, a.barberId, now) === null)
+export function barberOptions(a: Appointment, now = new Date(), owner = false): AppointmentStatus[] {
+  if (a.payment) return []
+  return [...BARBER_TRANSITIONS[a.status], ...(owner ? (OWNER_EXTRA[a.status] ?? []) : [])].filter((to) => barberStatusCheck(a, to, a.barberId, now, owner) === null)
 }
 
 /**
@@ -118,6 +144,8 @@ export function scopeForBarber(raw: DemoData, barberId: BarberId, userId: string
     audit: [],
     // only his own reviews, and only the published ones (moderation is the owner's)
     reviews: (raw.reviews ?? []).filter((r) => r.barberId === barberId && r.status === 'approved'),
+    // the owner's cash count and daily closings are never sent to a barber
+    closings: [],
   }
 }
 
@@ -168,6 +196,16 @@ interface Ctx {
   updateSettings: (patch: Partial<Settings>) => Result
   resetDemo: (empty: boolean) => Result
   moderateReview: (id: string, action: ReviewAction) => Result
+  confirmClosing: (input: ClosingInput) => Result
+}
+
+/** What Yusuf enters; every figure is recomputed from the records on save. */
+export interface ClosingInput {
+  date: string
+  actual: number
+  notes: string
+  /** A day that is already closed can only get a correction, with a note. */
+  correction?: boolean
 }
 
 const StoreContext = createContext<Ctx | null>(null)
@@ -223,30 +261,34 @@ export function DemoStoreProvider({ session, children }: { session: Session; chi
       })
       return ok
     },
-    recordPayment: (id, amount) => {
-      const fresh = readDb()
-      const verdict = authorizePayment(fresh, session, id)
-      if (!verdict.ok) return verdict
-      if (!(Number.isFinite(amount) && amount >= 0 && amount < 1_000_000)) return invalid
-      const a = fresh.appointments.find((x) => x.id === id)!
-      mutate('payment.cash', `${a.ref} · ${amount} MKD`, (d) => {
+    recordPayment: (id, amount) =>
+      updateDb<Result>((d) => {
+        // checked inside the write, so two taps (or two screens) can never record the cash twice
+        const verdict = authorizePayment(d, session, id)
+        if (!verdict.ok) return verdict
+        if (!(Number.isInteger(amount) && amount > 0 && amount < 1_000_000)) return { ok: false, reason: 'invalid', detail: 'amount' }
         const t = d.appointments.find((x) => x.id === id)!
-        t.payment = { amount: Math.round(amount), at: new Date().toISOString(), byName: session.name, byRole: session.role }
-        t.updatedAt = new Date().toISOString()
-      })
-      return ok
-    },
-    clearPayment: (id) => {
-      if (!isOwner()) return forbidden
-      const a = readDb().appointments.find((x) => x.id === id)
-      if (!a?.payment) return invalid
-      mutate('payment.undo', a.ref, (d) => {
-        const t = d.appointments.find((x) => x.id === id)!
+        const stamp = new Date().toISOString()
+        // the cash IS the end of the visit: no separate Finish / Completed step
+        t.payment = { amount, at: stamp, byName: session.name, byRole: session.role }
+        t.status = 'completed'
+        t.updatedAt = stamp
+        audit(d, 'payment.cash', `${t.ref} · ${amount} MKD`)
+        return ok
+      }),
+    clearPayment: (id) =>
+      updateDb<Result>((d) => {
+        if (!authorizeClosing(d, session).ok) return forbidden
+        const t = d.appointments.find((x) => x.id === id)
+        if (!t?.payment) return invalid
+        const stamp = new Date().toISOString()
+        audit(d, 'payment.undo', `${t.ref} · ${t.payment.amount} MKD`)
         delete t.payment
-        t.updatedAt = new Date().toISOString()
-      })
-      return ok
-    },
+        // back to a booked appointment (shown as unpaid once its time is over)
+        t.status = 'confirmed'
+        t.updatedAt = stamp
+        return ok
+      }),
     createAppointment: (input) =>
       withBookingLock(() => {
         if (!isOwner()) return forbidden
@@ -401,6 +443,43 @@ export function DemoStoreProvider({ session, children }: { session: Session; chi
       mutate('settings.update', Object.keys(patch).join(', '), (d) => Object.assign(d.settings, patch))
       return ok
     },
+    confirmClosing: (input) =>
+      updateDb<Result>((d) => {
+        if (!authorizeClosing(d, session).ok) return forbidden
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return invalid
+        const date = fromKey(input.date)
+        const today = new Date()
+        if (date.getTime() > new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) return { ok: false, reason: 'invalid', detail: 'future_day' }
+        if (!(Number.isInteger(input.actual) && input.actual >= 0 && input.actual < 100_000_000)) return { ok: false, reason: 'invalid', detail: 'amount' }
+        const notes = input.notes.replace(/\s+$/g, '').slice(0, 1000)
+        const prev = closingFor(d, input.date)
+        // one closing per day; a later change is an explicit correction with a reason, and the earlier record stays
+        if (prev && !input.correction) return { ok: false, reason: 'invalid', detail: 'already_closed' }
+        if (prev && !notes.trim()) return { ok: false, reason: 'invalid', detail: 'note_required' }
+        // every figure is recomputed from the payment records now — never taken from the screen
+        const f = dayFigures(d, date)
+        const record: DailyClosing = {
+          id: shortId('c-'),
+          date: input.date,
+          revision: prev ? prev.revision + 1 : 1,
+          ...(prev ? { supersedes: prev.id } : {}),
+          expected: f.expected,
+          actual: input.actual,
+          difference: input.actual - f.expected,
+          revenue: f.revenue,
+          total: f.total,
+          paidCount: f.paid,
+          unpaidCount: f.unpaid,
+          cancelledCount: f.cancelled,
+          noShowCount: f.noShow,
+          notes,
+          confirmedBy: { userId: session.userId, name: session.name },
+          confirmedAt: new Date().toISOString(),
+        }
+        d.closings = [...(d.closings ?? []), record]
+        audit(d, prev ? 'closing.correct' : 'closing.confirm', `${input.date} · ${record.actual} / ${record.expected} MKD`)
+        return ok
+      }),
     moderateReview: (id, action) => {
       const verdict = authorizeReviewModeration(readDb(), session, id)
       if (!verdict.ok) return verdict

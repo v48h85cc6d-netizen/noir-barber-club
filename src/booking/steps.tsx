@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowRight, Check, Info } from 'lucide-react'
 import { serviceCategories } from '../data/content'
 import { useBooking } from '../context/booking'
-import { bookingDays, fromKey, getSlots, shopOpen, toKey, validateDetails, worksOn } from '../demo/bookings'
+import { bookingDays, bookingsClosed, customerCanBook, fromKey, getSlots, shopOpen, toKey, validateDetails } from '../demo/bookings'
 import { Img } from '../components/Img'
 import { useI18n } from '../i18n'
 import { useCatalog } from './catalog'
@@ -140,7 +140,7 @@ export function StepBarber({ onPicked }: { onPicked: () => void }) {
   const { barbers, db } = useCatalog()
   const pick = (id: string) => {
     dispatch({ type: 'barber', id })
-    if (state.date && !worksOn(db, id, fromKey(state.date))) dispatch({ type: 'date', date: null })
+    if (state.date && !customerCanBook(db, id, fromKey(state.date))) dispatch({ type: 'date', date: null })
     onPicked()
   }
   const people = t.barbers.people as Record<string, { role: string } | undefined>
@@ -191,8 +191,10 @@ export function StepDateTime({ onPicked }: { onPicked: () => void }) {
       <div className="grid grid-cols-4 gap-1.5 xs:grid-cols-5 sm:grid-cols-7">
         {days.map((d) => {
           const key = toKey(d)
+          // Yusuf's "No bookings" days and days off are not selectable (and have no times)
+          const noBookings = bookingsClosed(db, d)
           const open = shopOpen(db, d)
-          const disabled = !worksOn(db, state.barberId, d)
+          const disabled = !customerCanBook(db, state.barberId, d)
           const on = state.date === key
           return (
             <button
@@ -200,7 +202,7 @@ export function StepDateTime({ onPicked }: { onPicked: () => void }) {
               type="button"
               disabled={disabled}
               aria-pressed={on}
-              aria-label={`${fmt.date(d, { weekday: 'long', day: 'numeric', month: 'long' })}${disabled ? (open ? t.steps.barberOff : t.steps.closedSuffix) : ''}`}
+              aria-label={`${fmt.date(d, { weekday: 'long', day: 'numeric', month: 'long' })}${disabled ? (noBookings ? t.steps.noBookingsSuffix : open ? t.steps.barberOff : t.steps.closedSuffix) : ''}`}
               onClick={() => dispatch({ type: 'date', date: key })}
               className={`flex aspect-[4/5] flex-col items-center justify-center gap-1 rounded-xl border transition-colors ${
                 on ? 'border-paper bg-paper text-ink' : disabled ? 'border-transparent text-paper/20' : 'border-line bg-ash/40 hover:border-paper/40'
@@ -208,7 +210,7 @@ export function StepDateTime({ onPicked }: { onPicked: () => void }) {
             >
               <span className="label text-[0.6rem] opacity-70">{key === todayKey ? t.common.today : fmt.weekday(d, 'short')}</span>
               <span className="text-2xl font-semibold tabular-nums [font-stretch:120%]">{d.getDate()}</span>
-              <span className="label text-[0.55rem] opacity-55">{disabled ? (open ? t.steps.off : t.common.closed) : fmt.date(d, { month: 'short' })}</span>
+              <span className="label text-[0.55rem] opacity-55">{disabled ? (noBookings ? t.steps.noBookings : open ? t.steps.off : t.common.closed) : fmt.date(d, { month: 'short' })}</span>
             </button>
           )
         })}

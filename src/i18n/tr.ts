@@ -130,6 +130,7 @@ const tr: Dict = {
     errService: 'Hizmetlerden biri artık online rezerve edilemiyor. Lütfen seçimini kontrol et.',
     errGeneric: 'Bu randevu kaydedilemedi. Lütfen seçimlerini kontrol et.',
     errWindow: 'Bu tarih randevu döneminin dışında.',
+    errNoBookings: 'Bu tarihte randevu alınmıyor. Lütfen başka bir gün seç.',
   },
   steps: {
     categories: { haircuts: 'Saç kesimi', beard: 'Sakal', care: 'Bakım' },
@@ -150,6 +151,8 @@ const tr: Dict = {
     dateIntro: (barber, duration) => `Önümüzdeki üç hafta${barber ? ` · ${barber}’in çalıştığı günler` : ''}${duration ? ` · ${duration} dk` : ''}. Pazar günü kapalı.`,
     off: 'İzinli',
     barberOff: ' — berber izinli',
+    noBookings: 'Randevu yok',
+    noBookingsSuffix: ' — randevu alınmıyor',
     closedSuffix: ' — kapalı',
     taken: ' — dolu',
     freeCount: (date, n) => `${date} · ${n} boş`,

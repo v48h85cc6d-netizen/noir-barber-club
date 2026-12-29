@@ -93,18 +93,30 @@ Free times respect shop hours (Mon–Sat 09:00–20:00, Sunday closed), each bar
 **Managing a booking (no account)** — *My booking* in the menu. Enter the reference plus the phone number used, or the manage code. Bookings made on this device are listed automatically. Customers can cancel online until the appointment starts (configurable). The time is released immediately, and who cancelled and when is recorded.
 
 **Owner dashboard (Yusuf)**
-- **Overview:** today's appointments, customers, completed, pending, cancelled, total revenue, Yusuf's revenue and Besir's revenue (today / week / month).
-- **Appointments:** day board or list for both barbers; create, edit, cancel, change status, record cash; customer details and history.
-- **Daily closing:** total cash, Yusuf's cash, Besir's cash, completed and unpaid appointments, still open, the day's payments, and print.
+- **Overview:** today's availability at a glance (online bookings, Yusuf ON/OFF, Besir ON/OFF), the **day schedule** first, then a compact list (next 3, *View all appointments* / *Show less*), then paid, unpaid, scheduled, cancelled, Yusuf's, Besir's and the total business revenue (today / week / month).
+- **Appointments:** day board or list for both barbers; create, edit, cancel, no-show, record cash; customer details and history.
+- **Availability:** global booking availability (*No bookings* on one date or every chosen weekday) and Yusuf's / Besir's ON/OFF (one-time and recurring days off). Rules can be edited, paused, deleted and restored. Before closing a day that already has appointments, a warning lists them; nothing is cancelled. See *Availability* below.
+- **Daily closing:** Yusuf's revenue, Besir's revenue, total business revenue, paid / unpaid / cancelled / no-show counts, **Count physical cash** (expected vs. counted, difference: *Cash balanced*, *Extra cash +X*, *Cash shortage −X*), optional notes, a review step and **Confirm daily closing**. Saved closings are kept as history; a later change is a separate *correction* with a reason. Payment records are never changed by a closing.
+- **Reviews:** verified reviews per barber with averages; approve, reject, hide text, delete.
 - **Finances:** total and per barber, by day / week / month, per service, and payment history.
 - **Customers:** search, edit, private notes, visit history.
 - **Barbers & hours:** hours per weekday, weekly breaks, blocked days or times (with a warning if existing appointments are affected), and profile.
 - **Services:** price, duration and active per service.
 - **Settings:** booking window, online-cancellation limit, buffer between appointments, language, permissions summary, demo reset, and activity log.
 
-**Barber dashboard (Besir)** — mobile-first, with large buttons. Today (next step and cash), Calendar, Earnings, Schedule (read-only) and Profile. Besir sees **only his own** appointments, customers, revenue and payment records. He can cancel only his own appointments.
+**Barber dashboard (Besir)** — mobile-first. Today (his large schedule, who is next, the compact list, cash), Calendar, Earnings (his own day / week / month revenue and payment history), Reviews (his published reviews, read-only), Schedule (hours and his ON/OFF days, read-only) and Profile. Besir sees **only his own** appointments, customers, revenue, payment records and availability. He cannot see Yusuf's revenue, the business total, the cash count or the daily closings, and cannot change any availability.
 
-**Cash only** — *Cash received* can only be recorded on a **completed** appointment. It stores the amount, who recorded it and when, and is linked to the appointment and the barber. Once cash is recorded the status is locked until Yusuf undoes the payment. **Revenue = completed AND paid.** Cancelled or unpaid appointments are never revenue. There are no salaries or commissions, and money is never divided automatically.
+**No Start / Finish / Completed buttons** — an appointment is shown as *Scheduled*, *Paid*, *Unpaid*, *Cancelled* or *No-show*, worked out from the record and the clock. Nobody presses Start or Finish: when the customer pays, the barber (or Yusuf) records the cash, which completes the visit. An appointment whose time is over without cash shows as *Unpaid* — it is never assumed paid. Manual actions left: cancel (before the start; Yusuf any time while unpaid), no-show (after the start), undo no-show.
+
+**Cash only** — cash can be recorded **once** per appointment, from its start time, never for a cancelled or no-show booking. It stores the amount, who recorded it and when, and is linked to the appointment and the barber who did the service. Once cash is recorded the appointment is locked until Yusuf undoes the payment (logged). After Yusuf has closed a day, Besir can no longer record or change that day's payments; if Yusuf changes one, the closing page shows the new expected cash next to the confirmed one. **Revenue = recorded cash payments only.** Scheduled, unpaid, cancelled and no-show appointments are never revenue. There is no payment gateway, no salaries or commissions, and money is never divided or transferred automatically.
+
+**Availability** — two separate controls, both **owner only**:
+- *No bookings* (global): customers cannot pick that date and see no times; a booking request for it is refused by the booking function itself, not only hidden. It does **not** mark Yusuf or Besir OFF; staff can still add appointments.
+- *Barber OFF* (Yusuf or Besir): that barber has no working time that day, so he cannot be booked; the other barber stays bookable. Both OFF = nobody can be booked.
+- One-time dates and recurring weekdays (until changed or removed). A one-time *ON* re-opens a single date of a recurring rule. Two active recurring rules may not share a weekday. Every rule stores who created and last changed it, and when.
+- Existing appointments are never cancelled or changed by availability rules.
+
+**No accidental zoom** — the whole app (site, booking, login, both dashboards) keeps its scale: fixed viewport scale, no double-tap zoom (`touch-action: manipulation`), two-finger pinch stopped, and form fields use 16 px text on touch screens (iOS Safari otherwise zooms in when a field is tapped). Scrolling, swipes, sliders and taps are unchanged. Note: this also stops deliberate pinch-zoom, which some visually impaired visitors rely on; it was requested, and can be removed in `index.html` / `src/main.tsx` / `src/index.css`.
 
 **Languages** — every text on the site, in booking and in both dashboards is in all five languages, from one central place. TypeScript refuses to build if any language is missing a key.
 - `src/i18n/{sq,mk,tr,en,de}.ts` — site and booking.
@@ -120,8 +132,11 @@ The visitor's choice is remembered (`localStorage` key `yb.locale`). Each staff 
 | Booking flow, totals, availability, no double booking | ✅ Working **inside one browser** | Shared database so all customers and devices see the same calendar |
 | Reference + phone / code lookup and cancellation | ✅ Working inside one browser | Server-side lookup (customers on other devices) |
 | Dashboards, schedules, services, cash, daily closing, finances | ✅ Working on the demo data in this browser | Real persistence; Yusuf and Besir on their own phones see the same data |
+| Verified reviews (submit, moderate, averages) | ✅ Working inside one browser | `reviews` table + `submit_review` RPC + RLS (drafted, not run) |
+| Availability (No bookings, barber ON/OFF) | ✅ Working inside one browser: the customer calendar and the booking function honour it | `availability_rules` table + RLS + checks in `create_booking` (drafted, not run). **Until then a rule set on Yusuf's phone does not reach customers on other devices** |
+| Daily cash closing | ✅ Working inside one browser, owner only | `daily_closings` table + `confirm_daily_closing` RPC (drafted, not run) |
 | Staff login, Remember me, Logout | ⚠️ Demo only (not secure): the policy and flows work | Supabase Auth (same policy, real tokens) |
-| Besir sees only his own data | ✅ Data is filtered **before** it reaches his screen (not just hidden) | Enforced in the database with **Row Level Security** |
+| Besir sees only his own data / cannot change availability or close the day | ✅ Data is filtered **before** it reaches his screen and every action re-checks the role (not just hidden buttons) — but it all runs in the browser, so it is **not real security** | Enforced in the database with **Row Level Security** (policies drafted in `docs/phase2-schema.sql`, not run or tested) |
 | Contact form | ⚠️ Shows a confirmation only, nothing is sent | Server function / email |
 | Booking confirmation email | ✅ Sent by a server function via Resend (needs a verified sender domain) | Function reads the booking from Supabase instead of the request |
 | SMS confirmations | ❌ Not built | Optional, Phase 2+ |
@@ -131,7 +146,7 @@ Clearing browser data, or switching browser or device, starts again from the sam
 
 ## Placeholders to replace before going live
 
-`src/data/site.ts` still has the **template's address, phone and rating**, which are not Yusuf Barber's (the Instagram and TikTok links are the real ones). The address also appears in the confirmation email. Set the real ones, then set `demoContent: false`. Review texts in `src/i18n/*.ts` are samples and are labelled as such on the site.
+`src/data/site.ts` still has the **template's address and phone**, which are not Yusuf Barber's (the Instagram and TikTok links are the real ones). The template's rating and sample reviews were removed: ratings now come only from real, approved reviews. The other figures in the *Club* section (years, haircuts) are still template numbers. The address also appears in the confirmation email. Set the real ones, then set `demoContent: false`.
 
 ## Project structure
 

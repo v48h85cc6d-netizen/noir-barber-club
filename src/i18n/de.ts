@@ -130,6 +130,7 @@ const de: Dict = {
     errService: 'Eine der Leistungen ist online nicht mehr buchbar. Bitte prüfe deine Auswahl.',
     errGeneric: 'Diese Buchung konnte nicht gespeichert werden. Bitte prüfe deine Auswahl.',
     errWindow: 'Dieses Datum liegt außerhalb des Buchungszeitraums.',
+    errNoBookings: 'An diesem Datum werden keine Buchungen angenommen. Bitte wähle einen anderen Tag.',
   },
   steps: {
     categories: { haircuts: 'Haarschnitte', beard: 'Bart', care: 'Pflege' },
@@ -150,6 +151,8 @@ const de: Dict = {
     dateIntro: (barber, duration) => `Die nächsten drei Wochen${barber ? ` · Tage, an denen ${barber} arbeitet` : ''}${duration ? ` · ${duration} Min.` : ''}. Sonntags geschlossen.`,
     off: 'Frei',
     barberOff: ' — Barbier frei',
+    noBookings: 'Keine Buchungen',
+    noBookingsSuffix: ' — keine Buchungen möglich',
     closedSuffix: ' — geschlossen',
     taken: ' — vergeben',
     freeCount: (date, n) => `${date} · ${n} frei`,

@@ -130,6 +130,7 @@ const mk: Dict = {
     errService: 'Една од услугите повеќе не може да се закаже онлајн. Провери го изборот.',
     errGeneric: 'Резервацијата не можеше да се зачува. Провери го изборот.',
     errWindow: 'Овој датум е надвор од периодот за закажување.',
+    errNoBookings: 'На овој датум не се примаат термини. Те молиме избери друг ден.',
   },
   steps: {
     categories: { haircuts: 'Шишање', beard: 'Брада', care: 'Нега' },
@@ -150,6 +151,8 @@ const mk: Dict = {
     dateIntro: (barber, duration) => `Следните три недели${barber ? ` · деновите кога работи ${barber}` : ''}${duration ? ` · ${duration} мин` : ''}. Недела затворено.`,
     off: 'Слободен',
     barberOff: ' — берберот не работи',
+    noBookings: 'Без закажување',
+    noBookingsSuffix: ' — не се примаат термини',
     closedSuffix: ' — затворено',
     taken: ' — зафатено',
     freeCount: (date, n) => `${date} · ${n} слободни`,

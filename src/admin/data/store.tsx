@@ -2,8 +2,9 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { readDb, resetDb, shortId, updateDb, useDb, withBookingLock } from '../../demo/db'
 import { at, checkTime, clientName, findOrCreateClient, fromKey, toMin, totals, validateDetails, type CustomerDetails } from '../../demo/bookings'
 import { isPhone } from '../../demo/auth'
-import type { Appointment, AppointmentStatus, BarberId, BarberRecord, Block, BookingSource, DailyClosing, DemoData, Hours, Role, ServiceRecord, Settings } from './types'
+import type { Appointment, AppointmentStatus, BarberId, BarberRecord, Block, BookingSource, AvailabilityRule, DailyClosing, DemoData, Hours, Role, ServiceRecord, Settings } from './types'
 import { dayFigures } from './select'
+import { ruleState } from '../../demo/bookings'
 
 /**
  * DEMO STORE — reads and writes the shared demo database (localStorage, see
@@ -21,7 +22,7 @@ export interface Session {
   barberId: BarberId
 }
 
-export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed' | 'paid' | 'already_paid' | 'not_started_pay' | 'day_closed' | 'already_closed' | 'future_day' | 'amount' | 'note_required'
+export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed' | 'paid' | 'already_paid' | 'not_started_pay' | 'day_closed' | 'already_closed' | 'future_day' | 'amount' | 'note_required' | 'rule_conflict'
 export type Result = { ok: true } | { ok: false; reason: 'forbidden' | 'invalid'; detail?: Refusal }
 
 /**
@@ -120,6 +121,35 @@ export function authorizeClosing(data: DemoData, session: Pick<Session, 'userId'
   return { ok: true }
 }
 
+/** Booking availability and barber ON/OFF: the owner only (role re-read from the account). */
+export const authorizeAvailability = authorizeClosing
+
+/** Whose availability: the whole shop (customer bookings) or one barber (ON/OFF). */
+export type AvailabilityScope = 'shop' | BarberId
+export const rulesOf = (d: Pick<DemoData, 'bookingRules' | 'barbers'>, scope: AvailabilityScope) =>
+  scope === 'shop' ? (d.bookingRules ?? []) : (d.barbers.find((b) => b.id === scope)?.availability ?? [])
+
+/** A recurring rule may not share a weekday with another enabled recurring rule of the same scope (no duplicates / conflicts). */
+export function weeklyConflict(rules: readonly AvailabilityRule[], weekdays: number[], ignoreId?: string) {
+  return rules.some((r) => r.type === 'weekly' && r.enabled && r.id !== ignoreId && r.weekdays?.some((w) => weekdays.includes(w)))
+}
+
+/**
+ * Set one date ON (available) or OFF. Keeps at most one one-time rule per date:
+ * when the wanted state is what the recurring rules already give, the one-time
+ * rule is removed instead of stacking another.
+ */
+export function withDayState(rules: readonly AvailabilityRule[], key: string, off: boolean, who: string, stamp: string, note = ''): AvailabilityRule[] {
+  const [y, m, dd] = key.split('-').map(Number)
+  const date = new Date(y, m - 1, dd)
+  const rest = rules.filter((r) => !(r.type === 'date' && r.date === key))
+  const existing = rules.find((r) => r.type === 'date' && r.date === key)
+  if (ruleState(rest, date).off === off) return rest
+  const effect = off ? 'off' : 'on'
+  if (existing) return [...rest, { ...existing, effect, enabled: true, note: note || existing.note, updatedAt: stamp, updatedBy: who }]
+  return [...rest, { id: shortId('av-'), type: 'date', date: key, effect, enabled: true, note, createdAt: stamp, createdBy: who, updatedAt: stamp, updatedBy: who }]
+}
+
 /** The moves a barber may make right now on an appointment of their own. */
 export function barberOptions(a: Appointment, now = new Date(), owner = false): AppointmentStatus[] {
   if (a.payment) return []
@@ -146,6 +176,8 @@ export function scopeForBarber(raw: DemoData, barberId: BarberId, userId: string
     reviews: (raw.reviews ?? []).filter((r) => r.barberId === barberId && r.status === 'approved'),
     // the owner's cash count and daily closings are never sent to a barber
     closings: [],
+    // nor the shop-wide booking rules (his own ON/OFF rules come with his own profile)
+    bookingRules: [],
   }
 }
 
@@ -197,6 +229,10 @@ interface Ctx {
   resetDemo: (empty: boolean) => Result
   moderateReview: (id: string, action: ReviewAction) => Result
   confirmClosing: (input: ClosingInput) => Result
+  setDayAvailability: (scope: AvailabilityScope, date: string, off: boolean, note?: string) => Result
+  addWeeklyRule: (scope: AvailabilityScope, weekdays: number[], note: string) => Result
+  updateRule: (scope: AvailabilityScope, id: string, patch: { weekdays?: number[]; note?: string; enabled?: boolean }) => Result
+  deleteRule: (scope: AvailabilityScope, id: string) => Result
 }
 
 /** What Yusuf enters; every figure is recomputed from the records on save. */
@@ -213,6 +249,15 @@ const forbidden: Result = { ok: false, reason: 'forbidden' }
 const invalid: Result = { ok: false, reason: 'invalid' }
 const ok: Result = { ok: true }
 const isTime = (t: string) => /^\d{2}:\d{2}$/.test(t)
+const validScope = (d: DemoData, scope: AvailabilityScope) => scope === 'shop' || d.barbers.some((b) => b.id === scope)
+const cleanDays = (w: number[]) => {
+  const days = [...new Set(w)].filter((x) => Number.isInteger(x) && x >= 0 && x <= 6).sort()
+  return days.length && days.length === new Set(w).size ? days : null
+}
+function setRules(d: DemoData, scope: AvailabilityScope, rules: AvailabilityRule[]) {
+  if (scope === 'shop') d.bookingRules = rules
+  else d.barbers.find((b) => b.id === scope)!.availability = rules
+}
 
 export function DemoStoreProvider({ session, children }: { session: Session; children: ReactNode }) {
   const raw = useDb()
@@ -443,6 +488,54 @@ export function DemoStoreProvider({ session, children }: { session: Session; chi
       mutate('settings.update', Object.keys(patch).join(', '), (d) => Object.assign(d.settings, patch))
       return ok
     },
+    setDayAvailability: (scope, date, off, note = '') =>
+      updateDb<Result>((d) => {
+        if (!authorizeAvailability(d, session).ok) return forbidden
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !validScope(d, scope)) return invalid
+        // existing appointments are never cancelled or changed here (the screen warns about them)
+        setRules(d, scope, withDayState(rulesOf(d, scope), date, off, session.name, new Date().toISOString(), note.trim().slice(0, 120)))
+        audit(d, scope === 'shop' ? 'availability.shop' : 'availability.barber', `${scope} · ${date} · ${off ? 'off' : 'on'}`)
+        return ok
+      }),
+    addWeeklyRule: (scope, weekdays, note) =>
+      updateDb<Result>((d) => {
+        if (!authorizeAvailability(d, session).ok) return forbidden
+        const days = cleanDays(weekdays)
+        if (!days || !validScope(d, scope)) return invalid
+        const rules = rulesOf(d, scope)
+        if (weeklyConflict(rules, days)) return { ok: false, reason: 'invalid', detail: 'rule_conflict' }
+        const stamp = new Date().toISOString()
+        setRules(d, scope, [...rules, { id: shortId('av-'), type: 'weekly', weekdays: days, effect: 'off', enabled: true, note: note.trim().slice(0, 120), createdAt: stamp, createdBy: session.name, updatedAt: stamp, updatedBy: session.name }])
+        audit(d, 'availability.weekly', `${scope} · ${days.join(',')}`)
+        return ok
+      }),
+    updateRule: (scope, id, patch) =>
+      updateDb<Result>((d) => {
+        if (!authorizeAvailability(d, session).ok) return forbidden
+        if (!validScope(d, scope)) return invalid
+        const rules = rulesOf(d, scope)
+        const r = rules.find((x) => x.id === id)
+        if (!r) return { ok: false, reason: 'invalid', detail: 'not_found' }
+        const days = patch.weekdays ? cleanDays(patch.weekdays) : r.weekdays
+        if (r.type === 'weekly' && !days) return invalid
+        const enabled = patch.enabled ?? r.enabled
+        if (r.type === 'weekly' && enabled && weeklyConflict(rules, days!, r.id)) return { ok: false, reason: 'invalid', detail: 'rule_conflict' }
+        const next: AvailabilityRule = { ...r, ...(r.type === 'weekly' ? { weekdays: days ?? undefined } : {}), enabled, note: patch.note !== undefined ? patch.note.trim().slice(0, 120) : r.note, updatedAt: new Date().toISOString(), updatedBy: session.name }
+        setRules(d, scope, rules.map((x) => (x.id === id ? next : x)))
+        audit(d, 'availability.update', `${scope} · ${r.type === 'weekly' ? days!.join(',') : r.date} · ${enabled ? 'enabled' : 'disabled'}`)
+        return ok
+      }),
+    deleteRule: (scope, id) =>
+      updateDb<Result>((d) => {
+        if (!authorizeAvailability(d, session).ok) return forbidden
+        if (!validScope(d, scope)) return invalid
+        const rules = rulesOf(d, scope)
+        const r = rules.find((x) => x.id === id)
+        if (!r) return { ok: false, reason: 'invalid', detail: 'not_found' }
+        setRules(d, scope, rules.filter((x) => x.id !== id))
+        audit(d, 'availability.delete', `${scope} · ${r.type === 'weekly' ? r.weekdays!.join(',') : r.date}`)
+        return ok
+      }),
     confirmClosing: (input) =>
       updateDb<Result>((d) => {
         if (!authorizeClosing(d, session).ok) return forbidden

@@ -342,6 +342,7 @@ export function useAct() {
     future_day: c.futureDay,
     amount: c.amount,
     note_required: c.noteRequired,
+    rule_conflict: c.ruleConflict,
   }
   return (r: Result, okText?: string) => {
     if (r.ok) toast(okText ?? c.savedDemo)

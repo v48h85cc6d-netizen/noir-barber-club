@@ -134,6 +134,7 @@ const en = {
     errService: 'One of the services can no longer be booked online. Please check your selection.',
     errGeneric: 'This booking could not be saved. Please check your choices.',
     errWindow: 'This date is outside the booking window.',
+    errNoBookings: 'Bookings are not accepted on this date. Please choose another day.',
   },
   steps: {
     categories: { haircuts: 'Haircuts', beard: 'Beard', care: 'Care' },
@@ -155,6 +156,8 @@ const en = {
       `Next three weeks${barber ? ` · days ${barber} works` : ''}${duration ? ` · ${duration} min` : ''}. Closed on Sundays.`,
     off: 'Off',
     barberOff: ' — barber off',
+    noBookings: 'No bookings',
+    noBookingsSuffix: ' — not taking bookings',
     closedSuffix: ' — closed',
     taken: ' — taken',
     freeCount: (date: string, n: number) => `${date} · ${n} free`,

@@ -130,6 +130,7 @@ const sq: Dict = {
     errService: 'Një nga shërbimet nuk mund të rezervohet më online. Të lutem kontrollo zgjedhjen.',
     errGeneric: 'Ky rezervim nuk mund të ruhej. Të lutem kontrollo zgjedhjet.',
     errWindow: 'Kjo datë është jashtë periudhës së rezervimeve.',
+    errNoBookings: 'Në këtë datë nuk pranohen rezervime. Të lutem zgjidh një ditë tjetër.',
   },
   steps: {
     categories: { haircuts: 'Prerje flokësh', beard: 'Mjekra', care: 'Kujdes' },
@@ -150,6 +151,8 @@ const sq: Dict = {
     dateIntro: (barber, duration) => `Tri javët e ardhshme${barber ? ` · ditët kur punon ${barber}` : ''}${duration ? ` · ${duration} min` : ''}. E diel mbyllur.`,
     off: 'Pushim',
     barberOff: ' — berberi në pushim',
+    noBookings: 'Pa rezervime',
+    noBookingsSuffix: ' — nuk pranohen rezervime',
     closedSuffix: ' — mbyllur',
     taken: ' — i zënë',
     freeCount: (date, n) => `${date} · ${n} të lira`,

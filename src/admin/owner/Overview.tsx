@@ -4,6 +4,7 @@ import { Plus, Receipt } from 'lucide-react'
 import { useStore } from '../data/store'
 import type { Appointment } from '../data/types'
 import { greetingPart, inRange, isUnpaid, periodRange, revenueOf, sameDay, summary, type Period } from '../data/select'
+import { AvailabilityToday } from './Availability'
 import { useAdminT } from '../i18n'
 import { Btn, Card, Kpi, PageHeader, Segmented, useNow } from '../ui'
 import { AppointmentForm, AppointmentSheet, CompactApptList, DayBoard } from '../appointments'
@@ -42,6 +43,10 @@ export function Overview() {
           </Btn>
         }
       />
+
+      <div className="mb-4">
+        <AvailabilityToday />
+      </div>
 
       <Card className="mb-4" pad={false} title={t.overview.schedule} aside={<Link to="/owner/appointments" className="label text-paper/55 hover:text-paper">{t.overview.openDay}</Link>}>
         <div className="px-3 pb-4 pt-1 md:px-6 md:pb-6">

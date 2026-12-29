@@ -60,6 +60,7 @@ export function createDemoData(now = new Date(), opts: { empty?: boolean } = {})
     hours: structuredClone(weekHours),
     breaks: [],
     blocks: [],
+    availability: [],
   }))
 
   const services: ServiceRecord[] = publicServices.map((s) => ({ id: s.id, category: s.category, duration: s.duration, price: s.price, active: true }))
@@ -102,6 +103,7 @@ export function createDemoData(now = new Date(), opts: { empty?: boolean } = {})
     audit: [],
     reviews: [],
     closings: [],
+    bookingRules: [],
     settings: { bookingWindowDays: 21, cancellationHours: 0, bufferMinutes: 0 },
   }
   if (opts.empty) return { ...base, empty: true }

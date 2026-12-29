@@ -9,7 +9,7 @@
  * never double booked. Phase 2 repeats these checks in the database
  * (exclusion constraint on barber + time range, see docs/phase2-schema.sql).
  */
-import type { Appointment, AppointmentItem, AppointmentStatus, BarberRecord, Client, DemoData, ServiceRecord } from '../admin/data/types'
+import type { Appointment, AppointmentItem, AppointmentStatus, AvailabilityRule, BarberRecord, Client, DemoData, ServiceRecord } from '../admin/data/types'
 import { readDb, shortId, updateDb, withBookingLock } from './db'
 import { isPhone } from './auth'
 import { sha256 } from './sha256'
@@ -75,6 +75,25 @@ function subtract(list: Interval[], cut: Interval): Interval[] {
   return out
 }
 
+/**
+ * ON/OFF of a date under a list of rules: a one-time rule for that date wins;
+ * otherwise an enabled recurring rule for that weekday makes it OFF; otherwise ON.
+ */
+export function ruleState(rules: readonly AvailabilityRule[] | undefined, date: Date): { off: boolean; rule?: AvailabilityRule; weekly?: AvailabilityRule } {
+  const k = toKey(date)
+  const list = (rules ?? []).filter((r) => r.enabled)
+  const weekly = list.find((r) => r.type === 'weekly' && r.weekdays?.includes(date.getDay()))
+  const one = list.find((r) => r.type === 'date' && r.date === k)
+  if (one) return { off: one.effect === 'off', rule: one, weekly }
+  return { off: !!weekly, rule: weekly, weekly }
+}
+/** Yusuf marked this barber OFF on that date. */
+export const barberOff = (b: Pick<BarberRecord, 'availability'>, date: Date) => ruleState(b.availability, date).off
+/** Yusuf set "No bookings" for that date: customers cannot book online (existing appointments stay). */
+export const bookingsClosed = (d: Pick<DemoData, 'bookingRules'>, date: Date) => ruleState(d.bookingRules, date).off
+/** Can a customer book this barber (or, with null, anybody) online on that date? */
+export const customerCanBook = (d: DemoData, barberId: string | null, date: Date) => !bookingsClosed(d, date) && worksOn(d, barberId, date)
+
 /** Whole-day blocks (holiday, sick day …) covering this date. */
 export const blockedAllDay = (b: BarberRecord, date: Date) => {
   const k = toKey(date)
@@ -87,7 +106,7 @@ export const blockedAllDay = (b: BarberRecord, date: Date) => {
  */
 export function workWindows(b: BarberRecord, date: Date): Interval[] {
   const h = b.hours[date.getDay()]
-  if (!b.active || !h || blockedAllDay(b, date)) return []
+  if (!b.active || !h || blockedAllDay(b, date) || barberOff(b, date)) return []
   let list: Interval[] = [[toMin(h.start), toMin(h.end)]]
   for (const br of b.breaks) if (br.day === date.getDay()) list = subtract(list, [toMin(br.start), toMin(br.end)])
   const k = toKey(date)
@@ -137,7 +156,8 @@ export function slotsForBarber(d: DemoData, b: BarberRecord, date: Date, duratio
 
 export function getSlots(d: DemoData, barberId: string, date: Date, duration: number, now = new Date()): Slot[] {
   const b = activeBarbers(d).find((x) => x.id === barberId)
-  return b ? slotsForBarber(d, b, date, duration, now) : []
+  // global "No bookings" closes online booking for every barber
+  return b && !bookingsClosed(d, date) ? slotsForBarber(d, b, date, duration, now) : []
 }
 
 /**
@@ -161,6 +181,7 @@ export function nextFreeChair(now = new Date()) {
   const d = readDb()
   for (let i = 0; i < 8; i++) {
     const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
+    if (bookingsClosed(d, date)) continue
     const times = activeBarbers(d)
       .flatMap((b) => slotsForBarber(d, b, date, 30, now))
       .filter((s) => s.available)
@@ -242,7 +263,7 @@ export interface BookingRequest extends CustomerDetails {
   lang?: string
 }
 
-export type BookingError = 'invalid_details' | 'no_services' | 'service_unavailable' | 'invalid' | 'outside_window' | 'too_soon' | 'slot_taken'
+export type BookingError = 'invalid_details' | 'no_services' | 'service_unavailable' | 'invalid' | 'outside_window' | 'no_bookings' | 'too_soon' | 'slot_taken'
 export type BookingResult = { ok: true; appointment: Appointment; manageCode: string } | { ok: false; error: BookingError }
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -276,6 +297,8 @@ function createBookingNow(req: BookingRequest, now: Date): BookingResult {
     if (!activeBarbers(d).some((b) => b.id === req.barberId)) return { ok: false, error: 'invalid' }
     if (!bookingDays(d, now).map(toKey).includes(req.date)) return { ok: false, error: 'outside_window' }
     const date = fromKey(req.date)
+    // re-checked here, inside the locked write: a request sent past the calendar is refused too
+    if (bookingsClosed(d, date)) return { ok: false, error: 'no_bookings' }
     const verdict = checkTime(d, req.barberId, date, req.time, sum.duration, now)
     if (verdict === 'outside_hours') return { ok: false, error: 'invalid' }
     if (verdict !== 'ok') return { ok: false, error: verdict }

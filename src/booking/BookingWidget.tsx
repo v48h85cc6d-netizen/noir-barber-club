@@ -179,7 +179,7 @@ function BookingFlow() {
       setDir(-1)
       dispatch({ type: 'step', step: 1 })
       setError(t.panel.errService)
-    } else setError(r.error === 'outside_window' ? t.panel.errWindow : t.panel.errGeneric)
+    } else setError(r.error === 'outside_window' ? t.panel.errWindow : r.error === 'no_bookings' ? t.panel.errNoBookings : t.panel.errGeneric)
     return { ok: false }
   }
 

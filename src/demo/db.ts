@@ -46,6 +46,8 @@ function load(): DemoData {
           // data saved before reviews existed: add the (empty) list, keep everything else
           if (!Array.isArray(parsed.reviews)) parsed.reviews = []
           if (!Array.isArray(parsed.closings)) parsed.closings = []
+          if (!Array.isArray(parsed.bookingRules)) parsed.bookingRules = []
+          for (const b of parsed.barbers ?? []) if (!Array.isArray(b.availability)) b.availability = []
           // the manual Start / In chair steps were removed: such appointments are simply booked (no record is deleted)
           for (const a of parsed.appointments ?? []) if (a.status === 'arrived' || a.status === 'in_chair') a.status = 'confirmed'
           return parsed

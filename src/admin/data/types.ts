@@ -73,6 +73,8 @@ export interface BarberRecord {
   hours: Record<number, Hours | null>
   breaks: BreakRule[]
   blocks: Block[]
+  /** Yusuf's ON/OFF rules for this barber (days off). Only the owner changes them. */
+  availability?: AvailabilityRule[]
 }
 
 export type AppointmentStatus = 'booked' | 'confirmed' | 'arrived' | 'in_chair' | 'completed' | 'no_show' | 'cancelled'
@@ -175,6 +177,8 @@ export interface DemoData {
   /** customer reviews of the barbers (verified: one per completed appointment) */
   reviews: Review[]
   closings: DailyClosing[]
+  /** Global booking availability: dates on which customers cannot book online (owner only) */
+  bookingRules?: AvailabilityRule[]
 }
 
 export type ReviewStatus = 'pending' | 'approved' | 'rejected'
@@ -254,4 +258,27 @@ export interface DailyClosing {
   notes: string
   confirmedBy: { userId: string; name: string }
   confirmedAt: string
+}
+
+/**
+ * One availability rule, for the whole shop (“No bookings”) or for one
+ * barber (“OFF”). A one-time rule is for one date; a recurring rule for
+ * weekdays until it is changed or removed. A one-time rule with effect “on”
+ * re-opens a single date that a recurring rule closes.
+ */
+export interface AvailabilityRule {
+  id: string
+  type: 'date' | 'weekly'
+  /** YYYY-MM-DD (business-local date) for type 'date' */
+  date?: string
+  /** 0 = Sunday … 6 = Saturday for type 'weekly' */
+  weekdays?: number[]
+  /** 'off' = no bookings / barber off; 'on' = available (only for one-time exceptions) */
+  effect: 'off' | 'on'
+  enabled: boolean
+  note: string
+  createdAt: string
+  createdBy: string
+  updatedAt: string
+  updatedBy: string
 }

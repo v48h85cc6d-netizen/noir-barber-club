@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
-import { Banknote, CalendarDays, ExternalLink, LayoutDashboard, LogOut, Menu, Receipt, Settings as Cog, Star, SwatchBook, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { Banknote, CalendarCheck2, CalendarDays, ExternalLink, LayoutDashboard, LogOut, Menu, Receipt, Settings as Cog, Star, SwatchBook, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { Wordmark } from '../../components/Logo'
 import { LanguageSegmented } from '../../components/LanguageSwitcher'
 import { useStore } from '../data/store'
@@ -12,19 +12,21 @@ import { Appointments } from './Appointments'
 import { Barbers } from './Barbers'
 import { Customers } from './Customers'
 import { Services } from './Services'
+import { Availability } from './Availability'
 import { DailyClosing } from './DailyClosing'
 import { Finances } from './Finances'
 import { Settings } from './Settings'
 import { OwnerReviews } from '../reviews'
 import { isUnpaid, sameDay } from '../data/select'
 
-type NavKey = 'overview' | 'appointments' | 'closing' | 'finances' | 'customers' | 'barbers' | 'services' | 'reviews' | 'settings'
+type NavKey = 'overview' | 'appointments' | 'availability' | 'closing' | 'finances' | 'customers' | 'barbers' | 'services' | 'reviews' | 'settings'
 const groups: { key: 'groupDaily' | 'groupMoney' | 'groupShop'; items: { key: NavKey; path: string; icon: LucideIcon }[] }[] = [
   {
     key: 'groupDaily',
     items: [
       { key: 'overview', path: 'overview', icon: LayoutDashboard },
       { key: 'appointments', path: 'appointments', icon: CalendarDays },
+      { key: 'availability', path: 'availability', icon: CalendarCheck2 },
       { key: 'customers', path: 'customers', icon: Users },
     ],
   },
@@ -179,6 +181,7 @@ export default function OwnerApp({ onSignOut }: { onSignOut: () => void }) {
           <Routes>
             <Route path="overview" element={<Overview />} />
             <Route path="appointments" element={<Appointments />} />
+            <Route path="availability" element={<Availability />} />
             <Route path="customers" element={<Customers />} />
             <Route path="barbers" element={<Barbers />} />
             <Route path="services" element={<Services />} />

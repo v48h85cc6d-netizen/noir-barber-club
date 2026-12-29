@@ -51,3 +51,18 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 4. Staff accounts: Yusuf invites Besir (an Edge Function with the service-role key, server-side only).
 5. Optional: an SMS or e-mail confirmation with the reference.
 6. Migrate the demo data? No. Start empty, with the real services and hours.
+
+## Added since: cash workflow, daily closing, reviews, availability
+
+All of these work in the browser demo today. The database side is **drafted in `docs/phase2-schema.sql` and has not been run or tested** — no Supabase project is connected to this repository.
+
+| Feature | Draft tables / functions | Rules enforced in the database |
+| --- | --- | --- |
+| Cash without Start / Finish | `record_cash_payment()`, `set_appointment_status()` | one payment per appointment (primary key); only from the start time; never on cancelled / no-show; barbers only their own; after a closing only the owner. Barbers have no direct UPDATE on appointments |
+| Daily closing | `daily_closings`, `confirm_daily_closing()` | owner only; figures computed in the database from `payments`; `unique (business_date, revision)`; corrections are new rows with a reason; no update / delete policy |
+| Verified reviews | `reviews`, `public_reviews` view, `submit_review()` (to write) | `unique (appointment_id)`; barber copied from the appointment; public sees approved rows only, without customer or appointment ids |
+| Availability | `availability_rules`, `is_off()`, trigger `availability_no_overlap` | owner-only writes; Besir reads only his own rules; one one-time rule per scope and date; no overlapping active weekly rules; `create_booking()` re-checks `is_off(null, day)` and `is_off(barber, day)` inside the transaction |
+
+Business time zone: **Europe/Skopje** for every date (closings, availability, revenue per day).
+
+Before going live, these need to be done and tested on a staging project: run the migration, write `available_slots` / `create_booking` / `submit_review`, add pgTAP tests for every policy (Besir cannot insert / update / delete availability rules or closings, cannot read Yusuf's rows; anon cannot read tables), then switch `src/demo/*` and `src/admin/data/store.tsx` to the Supabase client.

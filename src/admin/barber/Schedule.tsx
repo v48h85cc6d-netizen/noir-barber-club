@@ -3,6 +3,7 @@ import { toKey } from '../../demo/bookings'
 import { useAdminT } from '../i18n'
 import { Card } from '../ui'
 import { WEEK } from '../owner/Barbers'
+import { MyAvailability } from '../owner/Availability'
 
 /** Read-only: Besir's hours, breaks and blocked times (Yusuf manages them). */
 export function Schedule({ me }: { me: BarberRecord }) {
@@ -18,6 +19,7 @@ export function Schedule({ me }: { me: BarberRecord }) {
         </h1>
         <p className="mt-2 text-sm text-paper/55">{t.bApp.scheduleIntro}</p>
       </div>
+      <MyAvailability me={me} />
       <Card title={t.barbers.hours}>
         <ul className="divide-y divide-paper/[0.06]">
           {WEEK.map((d) => {

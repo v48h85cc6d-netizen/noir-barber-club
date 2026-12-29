@@ -21,15 +21,14 @@ export const site = {
    * THE official business location — the only place it is defined. The website
    * (Find us, footer, menu), the booking confirmation e-mail and every directions
    * link use these values.
-   * `mapsUrl` is the exact Apple Maps link supplied by Yusuf Barber.
-   * `address` is null on purpose: the street address could not be verified from
-   * that link, so no address is shown — only a working "Open in Apple Maps" link.
-   * Set it to the exact postal address once it is confirmed (it will then be
-   * shown everywhere automatically).
+   * `mapsUrl` is the exact Apple Maps link supplied by Yusuf Barber. Apple resolves
+   * it to the place "Nikola Parapunov 76" at 41.796180, 20.909517 — `address` is
+   * exactly that label (no city or postal code was given, so none is added).
+   * Set `address` to null to show only "Open in Apple Maps".
    */
   location: {
     mapsUrl: 'https://maps.apple/p/br4HFrJd80pVoX',
-    address: null as string | null,
+    address: 'Nikola Parapunov 76' as string | null,
   },
   /** Official profiles (exact URLs from Yusuf Barber). */
   socials: [

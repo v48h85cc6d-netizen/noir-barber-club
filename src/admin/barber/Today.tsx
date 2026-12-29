@@ -3,8 +3,8 @@ import { useStore } from '../data/store'
 import type { Appointment, BarberRecord } from '../data/types'
 import { isCollected, revenueOf, sameDay } from '../data/select'
 import { useAdminT } from '../i18n'
-import { Card, Empty, Kpi, useNow } from '../ui'
-import { AppointmentSheet, ApptRow } from '../appointments'
+import { Card, Kpi, useNow } from '../ui'
+import { AppointmentSheet, ApptRow, CompactApptList, DayBoard } from '../appointments'
 
 /** Besir's day: his appointments in order, one tap to move the status on and record the cash. */
 export function Today({ me }: { me: BarberRecord }) {
@@ -27,10 +27,11 @@ export function Today({ me }: { me: BarberRecord }) {
         </h1>
         <p className="mt-2 text-sm text-paper/55">{t.bApp.todayIntro}</p>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Kpi label={t.overview.todayAppointments} value={fmt.number(live.length)} hint={t.bApp.done(done, live.length)} />
-        <Kpi label={t.bApp.collectedToday} value={money(revenueOf(today))} hint={t.appts.count(today.filter(isCollected).length)} accent />
-      </div>
+      <Card title={t.overview.schedule} pad={false} className="overflow-hidden">
+        <div className="px-3 pb-4 pt-1 md:px-6 md:pb-6">
+          <DayBoard date={now} barberIds={[me.id]} onOpen={setOpen} />
+        </div>
+      </Card>
       {next && (
         <Card title={t.bApp.next}>
           <ul className="-mx-3 -my-1">
@@ -38,17 +39,11 @@ export function Today({ me }: { me: BarberRecord }) {
           </ul>
         </Card>
       )}
-      <Card title={t.nav.today}>
-        {today.length === 0 ? (
-          <Empty>{t.bApp.nothing}</Empty>
-        ) : (
-          <ul className="-mx-3 -my-1">
-            {today.map((a) => (
-              <ApptRow key={a.id} a={a} onOpen={setOpen} />
-            ))}
-          </ul>
-        )}
-      </Card>
+      <CompactApptList list={today} onOpen={setOpen} title={t.appts.countTitle(live.length)} empty={t.bApp.nothing} />
+      <div className="grid grid-cols-2 gap-3">
+        <Kpi label={t.overview.todayAppointments} value={fmt.number(live.length)} hint={t.bApp.done(done, live.length)} />
+        <Kpi label={t.bApp.collectedToday} value={money(revenueOf(today))} hint={t.appts.count(today.filter(isCollected).length)} accent />
+      </div>
       <p className="text-center text-xs text-paper/45">{t.bApp.privacy}</p>
       <AppointmentSheet appt={open} onClose={() => setOpen(null)} />
     </div>

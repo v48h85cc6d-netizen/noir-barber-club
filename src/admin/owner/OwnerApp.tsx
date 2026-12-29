@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
-import { Banknote, CalendarDays, ExternalLink, LayoutDashboard, LogOut, Menu, Receipt, Settings as Cog, SwatchBook, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { Banknote, CalendarDays, ExternalLink, LayoutDashboard, LogOut, Menu, Receipt, Settings as Cog, Star, SwatchBook, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { Wordmark } from '../../components/Logo'
 import { LanguageSegmented } from '../../components/LanguageSwitcher'
 import { useStore } from '../data/store'
@@ -15,9 +15,10 @@ import { Services } from './Services'
 import { DailyClosing } from './DailyClosing'
 import { Finances } from './Finances'
 import { Settings } from './Settings'
+import { OwnerReviews } from '../reviews'
 import { isUnpaid, sameDay } from '../data/select'
 
-type NavKey = 'overview' | 'appointments' | 'closing' | 'finances' | 'customers' | 'barbers' | 'services' | 'settings'
+type NavKey = 'overview' | 'appointments' | 'closing' | 'finances' | 'customers' | 'barbers' | 'services' | 'reviews' | 'settings'
 const groups: { key: 'groupDaily' | 'groupMoney' | 'groupShop'; items: { key: NavKey; path: string; icon: LucideIcon }[] }[] = [
   {
     key: 'groupDaily',
@@ -39,6 +40,7 @@ const groups: { key: 'groupDaily' | 'groupMoney' | 'groupShop'; items: { key: Na
     items: [
       { key: 'barbers', path: 'barbers', icon: UserRound },
       { key: 'services', path: 'services', icon: SwatchBook },
+      { key: 'reviews', path: 'reviews', icon: Star },
       { key: 'settings', path: 'settings', icon: Cog },
     ],
   },
@@ -182,6 +184,7 @@ export default function OwnerApp({ onSignOut }: { onSignOut: () => void }) {
             <Route path="services" element={<Services />} />
             <Route path="closing" element={<DailyClosing />} />
             <Route path="finances" element={<Finances />} />
+            <Route path="reviews" element={<OwnerReviews />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="overview" replace />} />
           </Routes>

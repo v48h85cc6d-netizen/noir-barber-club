@@ -116,7 +116,18 @@ export function scopeForBarber(raw: DemoData, barberId: BarberId, userId: string
     appointments: mine,
     clients: raw.clients.filter((c) => clientIds.has(c.id)),
     audit: [],
+    // only his own reviews, and only the published ones (moderation is the owner's)
+    reviews: (raw.reviews ?? []).filter((r) => r.barberId === barberId && r.status === 'approved'),
   }
+}
+
+export type ReviewAction = 'approve' | 'reject' | 'hide_comment' | 'show_comment' | 'delete'
+
+/** Only the owner moderates reviews (approve, reject, hide the text, delete). */
+export function authorizeReviewModeration(data: DemoData, session: Pick<Session, 'userId' | 'role'>, reviewId: string): Result {
+  if (actor(data, session)?.account.role !== 'owner') return { ok: false, reason: 'forbidden' }
+  if (!(data.reviews ?? []).some((r) => r.id === reviewId)) return { ok: false, reason: 'invalid', detail: 'not_found' }
+  return { ok: true }
 }
 
 /** Fields a barber may edit on his own profile. */
@@ -156,6 +167,7 @@ interface Ctx {
   updateBarber: (id: BarberId, patch: BarberPatch) => Result
   updateSettings: (patch: Partial<Settings>) => Result
   resetDemo: (empty: boolean) => Result
+  moderateReview: (id: string, action: ReviewAction) => Result
 }
 
 const StoreContext = createContext<Ctx | null>(null)
@@ -387,6 +399,25 @@ export function DemoStoreProvider({ session, children }: { session: Session; chi
       const s = { ...readDb().settings, ...patch }
       if (!(s.bookingWindowDays >= 1 && s.bookingWindowDays <= 120) || !(s.cancellationHours >= 0 && s.cancellationHours <= 72) || !(s.bufferMinutes >= 0 && s.bufferMinutes <= 30)) return invalid
       mutate('settings.update', Object.keys(patch).join(', '), (d) => Object.assign(d.settings, patch))
+      return ok
+    },
+    moderateReview: (id, action) => {
+      const verdict = authorizeReviewModeration(readDb(), session, id)
+      if (!verdict.ok) return verdict
+      if (!isOwner()) return forbidden
+      const r = readDb().reviews.find((x) => x.id === id)!
+      const name = readDb().barbers.find((b) => b.id === r.barberId)?.name ?? ''
+      mutate(`review.${action}`, `${r.authorName} · ${name} · ${r.rating}★`, (d) => {
+        const i = d.reviews.findIndex((x) => x.id === id)
+        if (i < 0) return
+        if (action === 'delete') return void d.reviews.splice(i, 1)
+        const t = d.reviews[i]
+        if (action === 'approve') t.status = 'approved'
+        else if (action === 'reject') t.status = 'rejected'
+        else t.commentHidden = action === 'hide_comment'
+        t.moderatedAt = new Date().toISOString()
+        t.moderatedBy = session.name
+      })
       return ok
     },
     resetDemo: (empty) => {

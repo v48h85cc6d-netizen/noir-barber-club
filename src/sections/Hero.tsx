@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { Star } from 'lucide-react'
 import { gsap, useGSAP } from '../lib/gsap'
 import { useReady } from '../context/ready'
 import { useBooking } from '../context/booking'
@@ -10,12 +9,15 @@ import { site } from '../data/site'
 import { nextFreeChair, openStatus } from '../lib/schedule'
 import { scrollToId } from '../lib/scroll'
 import { relativeDay, useI18n } from '../i18n'
+import { usePublicReviews } from '../demo/reviews'
+import { StarRow } from '../reviews/Stars'
 
 export function Hero() {
   const root = useRef<HTMLElement>(null)
   const ready = useReady()
   const { open } = useBooking()
   const { t, fmt } = useI18n()
+  const { stats } = usePublicReviews()
   const [{ status, next }] = useState(() => ({ status: openStatus(), next: nextFreeChair() }))
 
   useGSAP(
@@ -88,14 +90,14 @@ export function Hero() {
                 </Button>
               </div>
             </div>
-            <div data-hero-fade className="label flex items-center gap-2 text-paper/60">
-              <span className="flex gap-0.5">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star key={i} className="size-3 fill-paper text-paper" />
-                ))}
-              </span>
-              {t.hero.reviews(fmt.number(site.rating.score), fmt.number(site.rating.count), site.rating.source)}
-              {site.demoContent && t.hero.sample}
+            <div data-hero-fade className="label flex min-h-4 items-center gap-2 text-paper/60" data-testid="hero-rating">
+              {/* real figures only: approved, verified reviews; nothing while there are none */}
+              {stats.average !== null && (
+                <button type="button" onClick={() => scrollToId('reviews')} className="flex items-center gap-2 hover:text-paper">
+                  <StarRow value={stats.average} size="size-3" className="text-paper" />
+                  {t.hero.reviews(fmt.number(stats.average, { minimumFractionDigits: 1, maximumFractionDigits: 1 }), stats.count, fmt.number(stats.count))}
+                </button>
+              )}
             </div>
           </div>
           <div data-hero-mark-wrap className="overflow-hidden">

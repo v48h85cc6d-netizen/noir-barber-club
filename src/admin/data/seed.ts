@@ -100,6 +100,7 @@ export function createDemoData(now = new Date(), opts: { empty?: boolean } = {})
     appointments: [],
     services,
     audit: [],
+    reviews: [],
     settings: { bookingWindowDays: 21, cancellationHours: 0, bufferMinutes: 0 },
   }
   if (opts.empty) return { ...base, empty: true }

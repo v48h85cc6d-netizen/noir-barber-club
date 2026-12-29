@@ -6,12 +6,15 @@ import { useReady } from '../context/ready'
 import { SectionLabel } from '../components/SectionLabel'
 import { Img } from '../components/Img'
 import { stats } from '../data/content'
+import { usePublicReviews } from '../demo/reviews'
 import { site } from '../data/site'
 
 export function Club() {
   const root = useRef<HTMLElement>(null)
   const ready = useReady()
   const { t, locale, fmt } = useI18n()
+  // the 4th figure is the real average of approved reviews (none yet → a dash)
+  const { stats: rating } = usePublicReviews()
   const hasRun = useRef(false)
   useReveal(root)
 
@@ -98,7 +101,7 @@ export function Club() {
             </div>
 
             <div className="grid grid-cols-2 border-t border-ink/15">
-              {stats.map((s, i) => (
+              {stats.map((s, i) => (i === 3 ? { ...s, value: rating.average } : s)).map((s, i) => (
                 <div
                   key={i}
                   data-reveal="fade"
@@ -106,9 +109,13 @@ export function Club() {
                   className={`border-b border-ink/15 py-6 md:py-8 ${i % 2 === 0 ? 'border-r pr-4' : 'pl-4 md:pl-8'}`}
                 >
                   <div className="display text-[clamp(2.75rem,6vw,5.5rem)] font-bold tabular-nums">
-                    <span key={locale} data-count={s.value} data-decimals={s.decimals ?? 0}>
-                      {fmt.number(s.value, { minimumFractionDigits: s.decimals ?? 0, maximumFractionDigits: s.decimals ?? 0 })}
-                    </span>
+                    {s.value === null ? (
+                      <span>–</span>
+                    ) : (
+                      <span key={`${locale}-${s.value}`} data-count={s.value} data-decimals={s.decimals ?? 0}>
+                        {fmt.number(s.value, { minimumFractionDigits: s.decimals ?? 0, maximumFractionDigits: s.decimals ?? 0 })}
+                      </span>
+                    )}
                     {s.suffix}
                   </div>
                   <div className="label mt-3 text-ink/55">{t.club.stats[i]}</div>

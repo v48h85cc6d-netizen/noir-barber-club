@@ -172,6 +172,41 @@ export interface DemoData {
   services: ServiceRecord[]
   audit: AuditEntry[]
   settings: Settings
+  /** customer reviews of the barbers (verified: one per completed appointment) */
+  reviews: Review[]
+}
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected'
+export const REVIEW_CATEGORIES = ['quality', 'professionalism', 'communication', 'overall'] as const
+export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]
+
+/**
+ * A verified review. Barber and customer are taken from the completed
+ * appointment, never from what the visitor typed, so a review cannot be moved
+ * to another barber or another person's booking. Only approved reviews are
+ * public; averages are computed from approved reviews only.
+ */
+export interface Review {
+  id: string
+  /** one review per appointment */
+  appointmentId: string
+  barberId: BarberId
+  clientId: string
+  /** shown publicly: the first name and the initial of the last name from the booking */
+  authorName: string
+  /** 1–5 stars */
+  rating: number
+  /** optional 1–5 ratings per category */
+  categories: Partial<Record<ReviewCategory, number>>
+  comment: string
+  /** language the review was written in */
+  lang?: string
+  createdAt: string
+  status: ReviewStatus
+  /** the owner hid the text (the stars still count) */
+  commentHidden?: boolean
+  moderatedAt?: string
+  moderatedBy?: string
 }
 
 /**

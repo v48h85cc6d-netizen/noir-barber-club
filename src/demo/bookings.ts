@@ -331,7 +331,8 @@ export interface CustomerView {
   cancelledBy?: 'customer' | 'owner' | 'barber'
 }
 
-function verify(d: DemoData, ref: string, proof: Proof): Appointment | null {
+/** The appointment behind a reference, if the proof (phone or manage code) matches; otherwise null. */
+export function verifyProof(d: DemoData, ref: string, proof: Proof): Appointment | null {
   const a = d.appointments.find((x) => x.ref === normRef(ref))
   if (!a) return null
   if ('code' in proof) return a.manageHash && a.manageHash === manageHash(a.ref, proof.code) ? a : null
@@ -367,7 +368,7 @@ function view(d: DemoData, a: Appointment, now: Date): CustomerView {
 /** Same answer for an unknown reference and a wrong phone/code, so references cannot be probed. */
 export function findBooking(ref: string, proof: Proof, now = new Date()): CustomerView | null {
   const d = readDb()
-  const a = verify(d, ref, proof)
+  const a = verifyProof(d, ref, proof)
   return a ? view(d, a, now) : null
 }
 
@@ -377,7 +378,7 @@ export type CancelResult = { ok: true; view: CustomerView } | { ok: false; error
 export function cancelByCustomer(ref: string, proof: Proof, now = new Date()): Promise<CancelResult> {
   return withBookingLock(() =>
     updateDb<CancelResult>((d) => {
-      const a = verify(d, ref, proof)
+      const a = verifyProof(d, ref, proof)
       if (!a) return { ok: false, error: 'not_found' }
       if (a.status === 'cancelled') return { ok: false, error: 'already_cancelled' }
       if (!customerCanCancel(a, d, now)) return { ok: false, error: 'too_late' }

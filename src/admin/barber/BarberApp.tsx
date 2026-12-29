@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
-import { Banknote, CalendarDays, CircleUserRound, Clock4, LogOut, Sun, type LucideIcon } from 'lucide-react'
+import { Banknote, CalendarDays, CircleUserRound, Clock4, LogOut, Star, Sun, type LucideIcon } from 'lucide-react'
 import { Wordmark } from '../../components/Logo'
 import { LanguageDropdown } from '../../components/LanguageSwitcher'
 import { useStore } from '../data/store'
@@ -11,11 +11,13 @@ import { Calendar } from './Calendar'
 import { Earnings } from './Earnings'
 import { Schedule } from './Schedule'
 import { Profile } from './Profile'
+import { BarberReviews } from '../reviews'
 
-const tabs: { key: 'today' | 'calendar' | 'earnings' | 'schedule' | 'profile'; path: string; icon: LucideIcon }[] = [
+const tabs: { key: 'today' | 'calendar' | 'earnings' | 'reviews' | 'schedule' | 'profile'; path: string; icon: LucideIcon }[] = [
   { key: 'today', path: 'today', icon: Sun },
   { key: 'calendar', path: 'calendar', icon: CalendarDays },
   { key: 'earnings', path: 'earnings', icon: Banknote },
+  { key: 'reviews', path: 'reviews', icon: Star },
   { key: 'schedule', path: 'schedule', icon: Clock4 },
   { key: 'profile', path: 'profile', icon: CircleUserRound },
 ]
@@ -78,6 +80,7 @@ export default function BarberApp({ onSignOut }: { onSignOut: () => void }) {
           <Route path="today" element={<Today me={me} />} />
           <Route path="calendar" element={<Calendar />} />
           <Route path="earnings" element={<Earnings />} />
+          <Route path="reviews" element={<BarberReviews />} />
           <Route path="schedule" element={<Schedule me={me} />} />
           <Route path="profile" element={<Profile me={me} onSignOut={onSignOut} />} />
           <Route path="*" element={<Navigate to="today" replace />} />
@@ -86,7 +89,7 @@ export default function BarberApp({ onSignOut }: { onSignOut: () => void }) {
 
       {/* bottom tab bar — big touch targets, thumb reach */}
       <nav aria-label={t.nav.menu} className="glass-bar fixed inset-x-0 bottom-0 z-40 border-t border-white/80 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_30px_-20px_rgba(31,30,28,0.35)]">
-        <ul className="mx-auto grid max-w-2xl grid-cols-5">
+        <ul className="mx-auto grid max-w-2xl grid-cols-6">
           {tabs.map((x) => (
             <li key={x.key}>
               <NavLink

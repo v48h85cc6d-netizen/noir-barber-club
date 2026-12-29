@@ -5,8 +5,8 @@ import { useStore } from '../data/store'
 import type { Appointment } from '../data/types'
 import { greetingPart, inRange, isUnpaid, periodRange, revenueOf, sameDay, summary, type Period } from '../data/select'
 import { useAdminT } from '../i18n'
-import { Btn, Card, Empty, Kpi, PageHeader, Segmented, useNow } from '../ui'
-import { AppointmentForm, AppointmentSheet, ApptRow } from '../appointments'
+import { Btn, Card, Kpi, PageHeader, Segmented, useNow } from '../ui'
+import { AppointmentForm, AppointmentSheet, CompactApptList, DayBoard } from '../appointments'
 
 /** Yusuf's main screen: today's list first, then the totals for the chosen period. */
 export function Overview() {
@@ -43,9 +43,19 @@ export function Overview() {
         }
       />
 
+      <Card className="mb-4" pad={false} title={t.overview.schedule} aside={<Link to="/owner/appointments" className="label text-paper/55 hover:text-paper">{t.overview.openDay}</Link>}>
+        <div className="px-3 pb-4 pt-1 md:px-6 md:pb-6">
+          <DayBoard date={now} onOpen={setOpen} />
+        </div>
+      </Card>
+
       <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <Card
-          title={`${t.overview.todayList} · ${t.appts.count(todayLive.length)}`}
+        <CompactApptList
+          list={today}
+          onOpen={setOpen}
+          showBarber
+          title={t.appts.countTitle(todayLive.length)}
+          empty={t.overview.nothingToday}
           aside={
             unpaidToday > 0 ? (
               <Link to="/owner/closing" className="label inline-flex items-center gap-1.5 rounded-full bg-[#e0a43a]/15 px-3 py-1.5 text-[#83570a]">
@@ -53,17 +63,7 @@ export function Overview() {
               </Link>
             ) : undefined
           }
-        >
-          {today.length === 0 ? (
-            <Empty>{t.overview.nothingToday}</Empty>
-          ) : (
-            <ul className="-mx-3 -my-1">
-              {today.map((a) => (
-                <ApptRow key={a.id} a={a} onOpen={setOpen} showBarber />
-              ))}
-            </ul>
-          )}
-        </Card>
+        />
 
         <div className="space-y-4">
           <Segmented

@@ -54,7 +54,7 @@ export function ApptRow({ a, onOpen, showBarber, showDate }: { a: Appointment; o
           <div className="text-[0.68rem] text-paper/45">{a.duration} {t.common.min}</div>
         </div>
         <div className="min-w-0 flex-1">
-          <div className={`truncate font-medium ${a.status === 'cancelled' ? 'text-paper/45 line-through' : ''}`}>{clientName(client)}</div>
+          <div className={`line-clamp-2 break-words font-medium leading-snug ${a.status === 'cancelled' ? 'text-paper/45 line-through' : ''}`}>{clientName(client)}</div>
           <div className="truncate text-sm text-paper/55">
             {showBarber && barber ? `${barber.name} · ` : ''}
             {services(a)}
@@ -549,60 +549,100 @@ export function AppointmentForm({ open, onClose, editing, initial }: { open: boo
 /* ———————————————————— day board ———————————————————— */
 
 /** Barber lanes on a time axis for one day. */
+/** true below the md breakpoint (phones); follows rotation and resizing */
+export function useIsPhone() {
+  const q = '(max-width: 767px)'
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(q)
+    const on = () => setPhone(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return phone
+}
+
+/** statuses still ahead of the barber today */
+const AHEAD: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair']
+
+/**
+ * The visual day schedule: one lane per barber, appointments placed at their
+ * real start time with their real length. On phones it is much larger (taller
+ * lanes, more pixels per minute) so every card shows the full name, the
+ * service, the start time and the duration; it scrolls sideways and opens at
+ * the current time. On desktop it keeps its compact size.
+ */
 export function DayBoard({ date, barberIds, onOpen }: { date: Date; barberIds?: BarberId[]; onOpen: (a: Appointment) => void }) {
   const { t } = useAdminT()
   const { data } = useStore()
   const services = useServiceList()
   const scroller = useRef<HTMLDivElement>(null)
   const now = useNow()
+  const phone = useIsPhone()
   const lanes = data.barbers.filter((b) => !barberIds || barberIds.includes(b.id))
   const dayHours = lanes.map((b) => b.hours[date.getDay()]).filter(Boolean) as { start: string; end: string }[]
   const open = dayHours.length ? Math.min(...dayHours.map((h) => toMin(h.start))) : 0
   const close = dayHours.length ? Math.max(...dayHours.map((h) => toMin(h.end))) : 0
   const span = close - open
-  const pxPerMin = 2.2
+  const pxPerMin = phone ? 4 : 2.2
+  const laneH = phone ? 148 : 84
   const width = span * pxPerMin
   const hours = Array.from({ length: Math.floor(span / 60) + 1 }, (_, i) => open + i * 60)
   const nowMin = now.getHours() * 60 + now.getMinutes()
-  const showNow = sameDay(now, date) && nowMin >= open && nowMin <= close
+  const isToday = sameDay(now, date)
+  const showNow = isToday && nowMin >= open && nowMin <= close
   const hatch = 'bg-[repeating-linear-gradient(135deg,rgba(31,30,28,0.045)_0_6px,transparent_6px_12px)]'
 
   const dayKey = date.toDateString()
   useEffect(() => {
-    if (showNow && scroller.current) scroller.current.scrollLeft = Math.max(0, (nowMin - open) * pxPerMin - 120)
-    // only re-centre when the day changes, not every minute
+    if (showNow && scroller.current) scroller.current.scrollLeft = Math.max(0, (nowMin - open) * pxPerMin - (phone ? 40 : 120))
+    // only re-centre when the day or the size changes, not every minute
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dayKey])
+  }, [dayKey, phone])
 
   if (!dayHours.length) return <Empty>{t.common.closed}</Empty>
 
   return (
-    <div className="flex min-w-0">
-      <div className="w-24 shrink-0 pt-7 sm:w-32">
+    <div className="flex min-w-0" data-testid="day-board">
+      <div className={`shrink-0 ${phone ? 'w-[4.6rem] pt-8' : 'w-24 pt-7 sm:w-32'}`}>
         {lanes.map((b) => {
           const h = b.hours[date.getDay()]
-          return (
-            <div key={b.id} className="flex h-[84px] items-center gap-2.5 pr-3">
+          const hoursLabel = h && workMinutes(b, date) ? `${h.start}–${h.end}` : t.appts.off
+          return phone ? (
+            <div key={b.id} className="flex flex-col items-start justify-center gap-1.5 border-t border-transparent pr-2" style={{ height: laneH }}>
+              <BarberAvatar image={b.image} name={b.name} size={44} />
+              <div className="text-[0.95rem] font-semibold leading-tight">{b.name}</div>
+              <div className="font-mono text-[0.62rem] leading-tight text-paper/50">{hoursLabel}</div>
+            </div>
+          ) : (
+            <div key={b.id} className="flex items-center gap-2.5 pr-3" style={{ height: laneH }}>
               <BarberAvatar image={b.image} name={b.name} size={32} />
               <div className="min-w-0">
                 <div className="truncate text-sm font-medium">{b.name}</div>
-                <div className="text-xs text-paper/45">{h && workMinutes(b, date) ? `${h.start}–${h.end}` : t.appts.off}</div>
+                <div className="text-xs text-paper/45">{hoursLabel}</div>
               </div>
             </div>
           )
         })}
       </div>
-      <div ref={scroller} className="cc-scroll relative min-w-0 flex-1 overflow-x-auto pb-1">
+      <div ref={scroller} className="cc-scroll relative min-w-0 flex-1 overflow-x-auto overscroll-x-contain pb-1">
         <div className="relative" style={{ width }}>
-          <div className="relative h-7">
+          <div className={`relative ${phone ? 'h-8' : 'h-7'}`}>
             {hours.map((m, i) => (
-              <span key={m} className={`absolute font-mono text-[10px] text-paper/40 ${i === 0 ? '' : i === hours.length - 1 ? '-translate-x-full' : '-translate-x-1/2'}`} style={{ left: (m - open) * pxPerMin }}>
+              <span key={m} className={`absolute font-mono ${phone ? 'text-[11px] text-paper/55' : 'text-[10px] text-paper/40'} ${i === 0 ? '' : i === hours.length - 1 ? '-translate-x-full' : '-translate-x-1/2'}`} style={{ left: (m - open) * pxPerMin }}>
                 {String(Math.floor(m / 60)).padStart(2, '0')}:00
               </span>
             ))}
+            {phone &&
+              hours.slice(0, -1).map((m) => (
+                <span key={`h${m}`} aria-hidden className="absolute top-[7px] font-mono text-[9px] text-paper/30" style={{ left: (m + 30 - open) * pxPerMin, transform: 'translateX(-50%)' }}>
+                  :30
+                </span>
+              ))}
           </div>
           {hours.map((m) => (
-            <span key={m} aria-hidden className="absolute bottom-0 top-7 w-px bg-paper/[0.05]" style={{ left: (m - open) * pxPerMin }} />
+            <span key={m} aria-hidden className={`absolute bottom-0 w-px bg-paper/[0.06] ${phone ? 'top-8' : 'top-7'}`} style={{ left: (m - open) * pxPerMin }} />
           ))}
           {lanes.map((b) => {
             // everything outside the barber's working windows (hours minus breaks and blocks) is hatched
@@ -615,8 +655,11 @@ export function DayBoard({ date, barberIds, onOpen }: { date: Date; barberIds?: 
             }
             if (cur < close) gaps.push([cur, close])
             const list = data.appointments.filter((a) => a.barberId === b.id && sameDay(new Date(a.start), date))
+            // the customer in the chair, and the next one still to come (today only)
+            const inChair = isToday ? list.find((a) => a.status === 'in_chair') : undefined
+            const next = isToday ? list.filter((a) => AHEAD.includes(a.status) && a.status !== 'in_chair' && new Date(a.start).getTime() + a.duration * 60_000 > now.getTime()).sort((x, y) => x.start.localeCompare(y.start))[0] : undefined
             return (
-              <div key={b.id} className="relative h-[84px] border-t border-paper/[0.05]">
+              <div key={b.id} className="relative border-t border-paper/[0.06]" style={{ height: laneH }}>
                 {gaps.map(([s, e]) => (
                   <div key={s} className={`absolute inset-y-2 rounded-lg ${hatch}`} style={{ left: (s - open) * pxPerMin, width: (e - s) * pxPerMin }} />
                 ))}
@@ -624,18 +667,40 @@ export function DayBoard({ date, barberIds, onOpen }: { date: Date; barberIds?: 
                   const s = new Date(a.start)
                   const left = (s.getHours() * 60 + s.getMinutes() - open) * pxPerMin
                   const client = data.clients.find((c) => c.id === a.clientId)
+                  const name = clientName(client)
+                  const flag = a.id === inChair?.id ? t.appts.now : a.id === next?.id ? t.appts.next : null
                   return (
                     <button
                       key={a.id}
                       type="button"
                       onClick={() => onOpen(a)}
-                      title={`${hhmm(a.start)} · ${clientName(client)} · ${services(a)} · ${t.status[a.status]}`}
-                      className={`absolute inset-y-2 overflow-hidden rounded-lg border px-2 py-1.5 text-left transition-[transform,box-shadow] hover:z-10 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-12px_rgba(31,30,28,0.45)] ${BLOCK[a.status]} ${a.status === 'cancelled' ? 'z-0 opacity-60' : 'z-[1]'}`}
-                      style={{ left: left + 1, width: Math.max(18, a.duration * pxPerMin - 3) }}
+                      title={`${hhmm(a.start)} · ${a.duration} ${t.common.min} · ${name} · ${services(a)} · ${t.status[a.status]}`}
+                      data-testid="board-appt"
+                      className={`absolute flex flex-col overflow-hidden rounded-xl border text-left transition-[transform,box-shadow] hover:z-10 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-12px_rgba(31,30,28,0.45)] ${phone ? 'inset-y-2.5 gap-1 px-2.5 py-2' : 'inset-y-2 rounded-lg px-2 py-1.5'} ${BLOCK[a.status]} ${a.status === 'cancelled' ? 'z-0 opacity-60' : 'z-[1]'} ${flag ? 'ring-2 ring-[#a5803f] ring-offset-1 ring-offset-[#fbfaf7]' : ''}`}
+                      style={{ left: left + (phone ? 2 : 1), width: Math.max(18, a.duration * pxPerMin - (phone ? 5 : 3)) }}
                     >
-                      <span className="block truncate text-[0.72rem] font-semibold leading-tight">{client?.firstName}</span>
-                      <span className="block truncate text-[0.68rem] leading-tight opacity-75">{services(a)}</span>
-                      <span className="mt-0.5 block truncate font-mono text-[0.6rem] opacity-60">{hhmm(a.start)}</span>
+                      {phone ? (
+                        <>
+                          {flag && <span className="label self-start rounded-full bg-[#a5803f] px-1.5 py-0.5 text-[0.55rem] leading-none text-white">{flag}</span>}
+                          <span className="line-clamp-2 break-words text-[0.86rem] font-semibold leading-[1.15]" data-testid="board-name">
+                            {name}
+                          </span>
+                          <span className="line-clamp-2 break-words text-[0.74rem] leading-tight opacity-80">{services(a)}</span>
+                          <span className="mt-auto font-mono text-[0.72rem] font-semibold leading-none tabular-nums">
+                            {hhmm(a.start)}
+                            <span className="font-normal opacity-70"> · {a.duration}′</span>
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="block truncate text-[0.72rem] font-semibold leading-tight">{name}</span>
+                          <span className="block truncate text-[0.68rem] leading-tight opacity-75">{services(a)}</span>
+                          <span className="mt-0.5 block truncate font-mono text-[0.6rem] opacity-60">
+                            {flag ? `${flag} · ` : ''}
+                            {hhmm(a.start)} · {a.duration} {t.common.min}
+                          </span>
+                        </>
+                      )}
                     </button>
                   )
                 })}
@@ -643,12 +708,65 @@ export function DayBoard({ date, barberIds, onOpen }: { date: Date; barberIds?: 
             )
           })}
           {showNow && (
-            <div aria-hidden className="pointer-events-none absolute bottom-0 top-5 z-20 w-px bg-[#a5803f]" style={{ left: (nowMin - open) * pxPerMin }}>
+            <div aria-hidden className={`pointer-events-none absolute bottom-0 z-20 w-px bg-[#a5803f] ${phone ? 'top-6' : 'top-5'}`} style={{ left: (nowMin - open) * pxPerMin }}>
               <span className="absolute -left-[3px] -top-1 size-[7px] rounded-full bg-[#a5803f]" />
             </div>
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Appointments of a day, compact: the next 2–3 still to come, with
+ * "View all appointments" to open the full list (scrollable) and "Show less"
+ * to fold it again. Nothing is removed — only folded.
+ */
+export function CompactApptList({ list, onOpen, showBarber, title, aside, empty, preview = 3 }: { list: Appointment[]; onOpen: (a: Appointment) => void; showBarber?: boolean; title: string; aside?: React.ReactNode; empty: string; preview?: number }) {
+  const { t } = useAdminT()
+  const now = useNow()
+  const [all, setAll] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const upcoming = list.filter((a) => AHEAD.includes(a.status) && new Date(a.start).getTime() + a.duration * 60_000 > now.getTime())
+  const first = (upcoming.length ? upcoming : list).slice(0, preview)
+  const shown = all ? list : first
+  const more = list.length > first.length
+  return (
+    <div ref={box} className="glass min-w-0 rounded-[22px] p-5 md:p-6" data-testid="compact-list">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[0.95rem] font-semibold" data-testid="compact-title">
+          {title}
+        </h2>
+        {aside}
+      </div>
+      {list.length === 0 ? (
+        <Empty>{empty}</Empty>
+      ) : (
+        <>
+          {!all && upcoming.length > 0 && <div className="label mb-1 text-[0.62rem] text-paper/45">{t.appts.upNext}</div>}
+          <ul className={`-mx-3 ${all ? 'cc-scroll max-h-[65vh] overflow-y-auto overscroll-contain' : ''}`} data-testid="compact-items">
+            {shown.map((a) => (
+              <ApptRow key={a.id} a={a} onOpen={onOpen} showBarber={showBarber} />
+            ))}
+          </ul>
+          {more && (
+            <button
+              type="button"
+              aria-expanded={all}
+              onClick={() => {
+                setAll((v) => !v)
+                if (all) box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+              }}
+              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-paper/12 bg-white/80 text-sm font-medium transition-colors hover:bg-white"
+              data-testid="compact-toggle"
+            >
+              {all ? t.appts.showLess : t.appts.viewAll(list.length)}
+              <ChevronRight className={`size-4 transition-transform duration-300 ${all ? '-rotate-90' : 'rotate-90'}`} />
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }

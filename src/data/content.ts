@@ -58,19 +58,10 @@ export const gallery: { id: string; caption: 'crop' | 'fade' | 'scissor' | 'line
   { id: 'photo-1532710093739-9470acff878f', caption: 'razor', service: 'beard-trim' },
 ]
 
-/** Reviewer names; their words are translated in the dictionaries (same order). Sample content. */
-export const reviews = [
-  { name: 'Daniel K.', rating: 5 },
-  { name: 'Arben S.', rating: 5 },
-  { name: 'Samir A.', rating: 5 },
-  { name: 'Mehmet Y.', rating: 5 },
-  { name: 'Luka P.', rating: 5 },
-  { name: 'Driton B.', rating: 5 },
-]
-
 export const stats = [
   { value: 10, suffix: '' },
   { value: 2, suffix: '' },
   { value: 38, suffix: 'k' },
-  { value: 4.9, suffix: '', decimals: 1 },
+  // average rating: replaced on the page by the real average of approved reviews
+  { value: 0, suffix: '', decimals: 1 },
 ]

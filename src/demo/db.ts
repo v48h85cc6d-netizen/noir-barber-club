@@ -42,7 +42,11 @@ function load(): DemoData {
       const raw = s.getItem(KEY)
       if (raw) {
         const parsed = JSON.parse(raw) as DemoData
-        if (parsed && parsed.version === DATA_VERSION && Array.isArray(parsed.accounts)) return parsed
+        if (parsed && parsed.version === DATA_VERSION && Array.isArray(parsed.accounts)) {
+          // data saved before reviews existed: add the (empty) list, keep everything else
+          if (!Array.isArray(parsed.reviews)) parsed.reviews = []
+          return parsed
+        }
       }
     } catch {
       /* corrupt data: fall through and re-seed */

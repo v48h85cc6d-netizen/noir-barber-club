@@ -6,7 +6,7 @@ import { sameDay, startOfDay } from '../data/select'
 import { clientName, toKey } from '../../demo/bookings'
 import { useAdminT } from '../i18n'
 import { Btn, Card, Empty, PageHeader, Segmented, Select, inputCls } from '../ui'
-import { AppointmentForm, AppointmentSheet, ApptRow, DayBoard, DayPicker } from '../appointments'
+import { AppointmentForm, AppointmentSheet, ApptRow, CompactApptList, DayBoard, DayPicker } from '../appointments'
 
 const STATUSES: AppointmentStatus[] = ['booked', 'confirmed', 'arrived', 'in_chair', 'completed', 'no_show', 'cancelled']
 
@@ -85,8 +85,10 @@ export function Appointments() {
           <div className="mb-4">
             <DayPicker date={date} onChange={setDate} />
           </div>
-          <Card className="mb-4">
-            <DayBoard date={date} barberIds={barber === 'all' ? undefined : [barber]} onOpen={setOpen} />
+          <Card className="mb-4" pad={false}>
+            <div className="px-3 py-4 md:p-6">
+              <DayBoard date={date} barberIds={barber === 'all' ? undefined : [barber]} onOpen={setOpen} />
+            </div>
           </Card>
         </>
       ) : (
@@ -107,17 +109,21 @@ export function Appointments() {
         </div>
       )}
 
-      <Card title={t.appts.count(filtered.length)}>
-        {filtered.length === 0 ? (
-          <Empty>{t.appts.empty}</Empty>
-        ) : (
-          <ul className="-mx-3 -my-1">
-            {filtered.slice(0, 200).map((a) => (
-              <ApptRow key={a.id} a={a} onOpen={setOpen} showBarber={barber === 'all'} showDate={view === 'list'} />
-            ))}
-          </ul>
-        )}
-      </Card>
+      {view === 'day' ? (
+        <CompactApptList list={filtered} onOpen={setOpen} showBarber={barber === 'all'} title={t.appts.countTitle(filtered.length)} empty={t.appts.empty} />
+      ) : (
+        <Card title={t.appts.count(filtered.length)}>
+          {filtered.length === 0 ? (
+            <Empty>{t.appts.empty}</Empty>
+          ) : (
+            <ul className="-mx-3 -my-1">
+              {filtered.slice(0, 200).map((a) => (
+                <ApptRow key={a.id} a={a} onOpen={setOpen} showBarber={barber === 'all'} showDate />
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
       <AppointmentSheet
         appt={open}

@@ -1,7 +1,8 @@
 /**
- * All business details live here. The address, phone, email, rating and
- * socials are PLACEHOLDERS carried over from the template — replace them with
- * Yusuf Barber's real details before going live. The social profiles are real.
+ * All business details live here. The address, phone and email are
+ * PLACEHOLDERS carried over from the template — replace them with Yusuf
+ * Barber's real details before going live. The social profiles are real.
+ * Ratings are not set here: they come from approved, verified reviews.
  */
 export const site = {
   name: 'Yusuf Barber',
@@ -9,12 +10,10 @@ export const site = {
   established: 2016,
   currency: 'MKD',
   /**
-   * While true, the site shows small "sample" labels on ratings and reviews
-   * and a demo-content note in the footer. Set to false once every value in
+   * While true, the footer shows a demo-content note. Set to false once every value in
    * this file and in content.ts is real.
    */
   demoContent: true,
-  rating: { score: 4.9, count: 1240, source: 'Google' },
   phone: '+31 20 123 4567',
   phoneHref: 'tel:+31201234567',
   email: 'halidijakup@icloud.com',

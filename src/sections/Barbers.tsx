@@ -7,6 +7,7 @@ import { Img } from '../components/Img'
 import { Button } from '../components/Button'
 import { barbers, type Barber } from '../data/content'
 import { useI18n } from '../i18n'
+import { BarberRating } from '../reviews/BarberRating'
 
 /** Pendant lamp drawn above each mirror; glows when its barber is selected. */
 function Lamp({ on }: { on: boolean }) {
@@ -66,6 +67,9 @@ function Mirror({ b, i, active, onActivate }: { b: Barber; i: number; active: bo
               <p className="mt-2 text-sm leading-relaxed text-paper/70">
                 <b className="font-semibold text-paper">{p.specialty}.</b> {p.bio}
               </p>
+              <div className="mt-3">
+                <BarberRating id={b.id} name={b.name} tabIndex={active ? 0 : -1} />
+              </div>
             </div>
             <Button variant="light" onClick={() => bookBarber(b.id)} tabIndex={active ? 0 : -1} aria-label={t.barbers.bookWith(b.name)}>
               {t.barbers.bookWith(b.name.split(' ')[0])}
@@ -126,6 +130,9 @@ export function Barbers() {
             <p className="mt-4 text-sm leading-relaxed text-paper/65">
               <b className="font-semibold text-paper">{t.barbers.people[b.id].specialty}.</b> {t.barbers.people[b.id].bio}
             </p>
+            <div className="mt-3">
+              <BarberRating id={b.id} name={b.name} />
+            </div>
             <div className="mt-4 flex items-center justify-between gap-3">
               <Button variant="light" onClick={() => bookBarber(b.id)} aria-label={t.barbers.bookWith(b.name)}>
                 {t.barbers.bookWith(b.name.split(' ')[0])}

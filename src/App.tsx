@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ReadyContext } from './context/ready'
 import { BookingProvider, useBooking } from './context/booking'
 import { ContactProvider } from './context/contact'
+import { ReviewProvider } from './reviews/context'
 import { ScrollTrigger } from './lib/gsap'
 import { Preloader } from './components/Preloader'
 import { Nav } from './components/Nav'
@@ -31,23 +32,25 @@ export default function App() {
     <ReadyContext.Provider value={ready}>
       <ContactProvider>
         <BookingProvider>
-          <Preloader onDone={() => setReady(true)} />
-          <div className="grain" aria-hidden />
-          <Nav />
-          <main>
-            <Hero />
-            <Club />
-            <Booking />
-            <Barbers />
-            <Services />
-            <Gallery />
-            <Reviews />
-            <Visit />
-          </main>
-          <Footer />
-          <BookingDrawer />
-          <ManageDrawer />
-          <BookingDeepLink ready={ready} />
+          <ReviewProvider>
+            <Preloader onDone={() => setReady(true)} />
+            <div className="grain" aria-hidden />
+            <Nav />
+            <main>
+              <Hero />
+              <Club />
+              <Booking />
+              <Barbers />
+              <Services />
+              <Gallery />
+              <Reviews />
+              <Visit />
+            </main>
+            <Footer />
+            <BookingDrawer />
+            <ManageDrawer />
+            <BookingDeepLink ready={ready} />
+          </ReviewProvider>
         </BookingProvider>
       </ContactProvider>
     </ReadyContext.Provider>

@@ -46,6 +46,14 @@ const d = readDb()
 const owner = { userId: 'u-yusuf', role: 'owner' as const }
 const besir = { userId: 'u-besir', role: 'barber' as const }
 const now = new Date()
+// The sample data depends on the clock: an open (started, unpaid) appointment per barber exists
+// only by chance. Add one for each barber that has none, so the test never depends on the time of day.
+for (const barberId of ['yusuf', 'besir']) {
+  const open = d.appointments.some((a) => a.barberId === barberId && !a.payment && a.status !== 'cancelled' && a.status !== 'no_show' && new Date(a.start) < now)
+  if (open) continue
+  const tpl = d.appointments.find((a) => a.barberId === barberId)!
+  d.appointments.push({ ...tpl, id: `t-open-${barberId}`, ref: `YB-TOPEN${barberId === 'yusuf' ? 'YS' : 'BS'}`, start: new Date(now.getTime() - 30 * 60000).toISOString(), status: 'confirmed', payment: undefined, cancelled: undefined })
+}
 
 const future = (barberId: string) => d.appointments.find((a) => a.barberId === barberId && a.status === 'booked' && new Date(a.start) > now)!
 const completed = (barberId: string) => d.appointments.find((a) => a.barberId === barberId && a.status === 'completed')!

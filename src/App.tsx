@@ -17,6 +17,7 @@ import { Gallery } from './sections/Gallery'
 import { Reviews } from './sections/Reviews'
 import { Visit } from './sections/Visit'
 import { Footer } from './sections/Footer'
+import { CookieConsent } from './components/CookieConsent'
 
 export default function App() {
   const [ready, setReady] = useState(false)
@@ -50,6 +51,8 @@ export default function App() {
             <BookingDrawer />
             <ManageDrawer />
             <BookingDeepLink ready={ready} />
+            {/* after the intro animation; nothing optional runs until a choice is made */}
+            <CookieConsent ready={ready} />
           </ReviewProvider>
         </BookingProvider>
       </ContactProvider>

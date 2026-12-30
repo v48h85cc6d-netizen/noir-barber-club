@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { prefGet, prefSet } from '../lib/consent'
 import en, { type Dict } from './en'
 import de from './de'
 import sq from './sq'
@@ -16,6 +17,9 @@ const intlTags: Record<Locale, string> = { en: 'en-GB', de: 'de-DE', sq: 'sq-AL'
 /** The site-wide choice. The dashboard also keeps one per signed-in person. */
 export const STORAGE_KEY = 'yb.locale'
 
+/** Public language: kept across visits only with functional consent. Staff keep one per account. */
+const remember = (key: string, l: string) => (key === STORAGE_KEY ? prefSet(key, l) : window.localStorage.setItem(key, l))
+
 const isLocale = (v: unknown): v is Locale => typeof v === 'string' && (LOCALES as readonly string[]).includes(v)
 
 /**
@@ -26,7 +30,8 @@ function initialLocale(storageKey: string): Locale {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get('lang')
     if (isLocale(fromUrl)) return fromUrl
-    const stored = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(STORAGE_KEY)
+    // the site-wide key is an optional (functional) preference: see src/lib/consent.ts
+    const stored = (storageKey === STORAGE_KEY ? null : window.localStorage.getItem(storageKey)) ?? prefGet(STORAGE_KEY)
     if (isLocale(stored)) return stored
     for (const l of navigator.languages ?? [navigator.language]) {
       const base = l?.slice(0, 2).toLowerCase()
@@ -121,7 +126,7 @@ export function I18nProvider({ children, storageKey = STORAGE_KEY, manageDocumen
   const setLocale = useCallback((l: Locale) => {
     setLocaleState(l)
     try {
-      window.localStorage.setItem(storageKey, l)
+      remember(storageKey, l)
     } catch {
       /* ignore */
     }
@@ -143,7 +148,7 @@ export function I18nProvider({ children, storageKey = STORAGE_KEY, manageDocumen
         url.searchParams.delete('lang')
         window.history.replaceState(null, '', url)
       }
-      window.localStorage.setItem(storageKey, locale)
+      remember(storageKey, locale)
     } catch {
       /* ignore */
     }

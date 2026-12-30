@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { LocationLink } from '../components/LocationLink'
+import { LegalLinks } from '../legal/LegalLinks'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUp, Check } from 'lucide-react'
 import { gsap, useGSAP } from '../lib/gsap'
@@ -277,8 +278,9 @@ export function Footer() {
         <div data-footer-mark className="text-paper/[0.09]">
           <Lockup className="w-full" />
         </div>
-        <div className="label mt-8 flex flex-col justify-between gap-3 text-paper/35 sm:flex-row">
+        <div className="label relative z-10 mt-8 flex flex-col justify-between gap-3 text-paper/35 lg:flex-row">
           <span>© {YEAR} {site.name}</span>
+          <LegalLinks />
           <span>{site.demoContent ? t.footer.demo : t.footer.tagline}</span>
         </div>
       </div>

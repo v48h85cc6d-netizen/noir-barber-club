@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import { I18nProvider } from './i18n'
 import { startBackgroundMusicOnFirstInteraction } from './lib/backgroundMusic'
+import { bootOptionalServices } from './lib/consent'
 
 // /admin (the staff dashboards) and /login (the shared staff login) load on demand.
 // /account (old customer accounts) no longer exists: customers book without an account.
@@ -13,6 +14,8 @@ const isAdmin = /^\/admin(\/|$)/.test(window.location.pathname)
 const isStaffLogin = /^\/login\/?$/.test(window.location.pathname)
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 const StaffSignInApp = lazy(() => import('./admin/StaffSignIn'))
+const LegalApp = lazy(() => import('./legal/LegalApp'))
+const legalPage = (/^\/(privacy|cookies|terms)\/?$/.exec(window.location.pathname)?.[1] ?? null) as 'privacy' | 'cookies' | 'terms' | null
 
 // Pinch zoom: iOS Safari ignores user-scalable=no, so its pinch gestures are
 // stopped here (two-finger only — one-finger scrolling, swipes and taps are
@@ -34,7 +37,21 @@ if (isAdmin || isStaffLogin) {
       <Suspense fallback={<div style={{ minHeight: '100svh', background: '#f6f4ef' }} />}>{isAdmin ? <AdminApp /> : <StaffSignInApp />}</Suspense>
     </StrictMode>,
   )
+} else if (legalPage) {
+  // Privacy Policy, Cookie Policy, Terms: public, same language as the website, no music
+  bootOptionalServices()
+  root.render(
+    <StrictMode>
+      <I18nProvider>
+        <Suspense fallback={<div style={{ minHeight: '100svh', background: '#0a0a0b' }} />}>
+          <LegalApp page={legalPage} />
+        </Suspense>
+      </I18nProvider>
+    </StrictMode>,
+  )
 } else {
+  // optional (analytics / marketing) services: registered here, they start ONLY after consent
+  bootOptionalServices()
   // hide reveal targets only when JS animations will actually run
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     document.documentElement.classList.add('js-anim')

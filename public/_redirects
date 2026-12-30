@@ -1,4 +1,7 @@
 /admin    /index.html   200
 /admin/*  /index.html   200
 /login        /index.html   200
+/privacy      /index.html   200
+/cookies      /index.html   200
+/terms        /index.html   200
 /staff-login  /login       301

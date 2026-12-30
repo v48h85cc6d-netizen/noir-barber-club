@@ -43,6 +43,31 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 - The role always comes from `staff` (looked up by `auth.uid()`), never from the request or the JWT payload.
 - The demo already does this in the frontend. `scopeForBarber` removes Yusuf's data before Besir's screen renders it, and the permission tests (`npm run test:permissions`) document the expected behaviour. Phase 2 moves the same rules into the database, where they cannot be bypassed.
 
+## Staff login: keep `/login` and both dashboards (required)
+
+The Supabase integration must **not** create a new login system or new login URLs. Only the inside of `src/demo/auth.ts` changes; every route, screen and redirect stays as it is today.
+
+| Must stay | Today (demo, tested) | With Supabase |
+| --- | --- | --- |
+| One shared login page | `/login` (`LOGIN_PATH` in `src/demo/auth.ts`); `/staff-login` → 301 `/login` | the same page and form; `auth.signIn()` calls `supabase.auth.signInWithPassword({ email, password })` |
+| Yusuf = Owner, Besir = Staff | role from the demo account | role read from the `staff` table by `auth.uid()` after sign-in (never from the form, the URL, `user_metadata` or local storage) |
+| Redirect after sign-in | owner → `/admin/owner/overview`, barber → `/admin/barber/today` | unchanged (`StaffRoutes` in `src/admin/AdminApp.tsx`) |
+| Protected routes | `Guard` sends signed-out visitors to `/login`, and a barber on `/admin/owner/*` to his own app; nothing private renders first | unchanged; additionally every query is limited by RLS, so a bypassed screen still returns no data |
+| Sessions | "Remember me": 30 days (`localStorage`), otherwise until the browser closes (`sessionStorage`); Logout always clears it | `persistSession: true`, `autoRefreshToken: true`, `storage` chosen by "Remember me"; Logout = `supabase.auth.signOut()`; an expired session goes to `/login?expired=1` |
+| Netlify SPA routing | `public/_redirects`: `/login`, `/admin`, `/admin/*` → `/index.html` 200; `public/_headers`: `noindex` + `no-store` | unchanged |
+
+**Accounts:** create the two users in Supabase Auth (Yusuf, Besir) with the same emails as today, add their rows to `staff` (`role = owner` / `barber`, `barber_id = yusuf` / `besir`), and set the passwords in the Supabase dashboard — never in the repository.
+
+**Allowed URLs in Supabase Auth** (Authentication → URL configuration), so sign-in works on the temporary Netlify URLs now and on the custom domain later:
+- Site URL: `https://noirberber.netlify.app` (change to the custom domain once it is connected)
+- Redirect URLs: `https://noirberber.netlify.app/**`, `https://*--noirberber.netlify.app/**` (draft and preview deploys), `http://localhost:5173/**`, later `https://<custom-domain>/**`
+
+Password sign-in does not need a redirect, but password reset and invite links do. Nothing in the code holds a domain name: all paths are relative.
+
+**Netlify environment variables:** `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (public by design, protected by RLS); `SUPABASE_SERVICE_ROLE_KEY` and `LOOKUP_IP_SECRET` only for functions (never with `VITE_`).
+
+**Acceptance test after the switch:** run `login-e2e` checks on a draft deploy for both accounts. They cover: signed-out direct URLs → `/login`; wrong password refused; Yusuf → owner dashboard, also after reload and in a new tab; Yusuf on `/admin/barber/*` → owner dashboard; Besir → barber dashboard; Besir on `/admin/owner/*` → his own dashboard, also after editing the stored role; Logout → `/login`, and the dashboard URLs are closed again. In addition: Besir's queries return only his own rows (RLS), and both dashboards show the Supabase data.
+
 ## Steps (to agree on first)
 
 1. Create or choose the Supabase project (with the user). Keys go into Netlify environment variables, never into the repo.

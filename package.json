@@ -11,7 +11,8 @@
     "test:demo": "tsx scripts/demo-services.test.ts",
     "test:permissions": "tsx scripts/barber-permissions.test.ts",
     "test:mail": "tsx scripts/booking-mail.test.ts",
-    "test": "npm run test:demo && npm run test:permissions && npm run test:mail"
+    "test": "npm run test:demo && npm run test:permissions && npm run test:mail",
+    "test:db": "bash supabase/tests/run.sh"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",

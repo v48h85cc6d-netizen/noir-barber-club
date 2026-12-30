@@ -7,7 +7,7 @@
  * Every rule is re-checked inside the write, while holding a lock shared by
  * all tabs (withBookingLock), so a time that was taken meanwhile is refused,
  * never double booked. Phase 2 repeats these checks in the database
- * (exclusion constraint on barber + time range, see docs/phase2-schema.sql).
+ * (exclusion constraint on barber + time range, see supabase/migrations/006_indexes_and_constraints.sql).
  */
 import type { Appointment, AppointmentItem, AppointmentStatus, AvailabilityRule, BarberRecord, Client, DemoData, ServiceRecord } from '../admin/data/types'
 import { readDb, shortId, updateDb, withBookingLock } from './db'

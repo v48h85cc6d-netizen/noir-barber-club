@@ -1,7 +1,7 @@
 /**
  * Yusuf Barber data model (Phase 1, browser demo).
  * Mirrors the planned Supabase tables (docs/PHASE2_SUPABASE.md and
- * docs/phase2-schema.sql), so the demo store can later be swapped for the
+ * supabase/migrations), so the demo store can later be swapped for the
  * real database without touching the screens.
  */
 import type { ServiceId } from '../../data/content'

@@ -11,7 +11,7 @@ import { ruleState } from '../../demo/bookings'
  * src/demo/db.ts), so customer bookings from the website appear here and
  * changes survive a reload in this browser. Every action re-checks the role
  * against the stored account, mirroring the row-level security Phase 2 will
- * enforce in Supabase (docs/phase2-schema.sql). Hiding buttons is never the
+ * enforce in Supabase (supabase/migrations, docs/supabase). Hiding buttons is never the
  * only protection.
  */
 export interface Session {

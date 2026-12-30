@@ -1,5 +1,11 @@
 # Phase 2 — Supabase backend (plan, not started)
 
+> **Superseded (30 Dec 2026):** the complete, locally tested preparation package is now in
+> [`docs/supabase/`](supabase/README.md) with migrations in `supabase/migrations/` and seeds in `supabase/seed/`.
+> The draft `supabase/archive/phase2-schema-draft.sql` and the old NOIR files were moved to `supabase/archive/` (not installed).
+> The new design needs **no service-role key and no `LOOKUP_IP_SECRET`**: all privileged work runs in database functions.
+> The section "Staff login: keep `/login` and both dashboards (required)" below still applies.
+
 Phase 1 is complete as a frontend demo. **Nothing in Phase 1 touches Supabase:** no migrations were run, no project was changed, no keys are included. This document is the plan we review together before starting Phase 2.
 
 ## Existing `supabase/` folder
@@ -19,7 +25,7 @@ Everything the screens need goes through two modules. Phase 2 swaps their inside
 | `src/admin/data/store.tsx` | dashboard actions, permission checks, `scopeForBarber` | Table queries + RPCs. The same rules are enforced by RLS |
 | `src/demo/db.ts` | `localStorage` + `navigator.locks` | removed (realtime subscription for live updates) |
 
-## Data model (draft: `docs/phase2-schema.sql`)
+## Data model (draft: `supabase/archive/phase2-schema-draft.sql`)
 
 - `staff`: `user_id` (auth.users), `barber_id`, `role` `owner|barber`, `active`.
 - `barbers`, `barber_hours` (weekday, start, end), `barber_breaks`, `barber_blocks`.
@@ -71,7 +77,7 @@ Password sign-in does not need a redirect, but password reset and invite links d
 ## Steps (to agree on first)
 
 1. Create or choose the Supabase project (with the user). Keys go into Netlify environment variables, never into the repo.
-2. Review `docs/phase2-schema.sql`, then turn it into a migration. Run it on a **staging** project first, and add pgTAP RLS tests.
+2. Review `supabase/archive/phase2-schema-draft.sql`, then turn it into a migration. Run it on a **staging** project first, and add pgTAP RLS tests.
 3. Replace `src/demo/*` with a Supabase client. Keep the same function signatures.
 4. Staff accounts: Yusuf invites Besir (an Edge Function with the service-role key, server-side only).
 5. Optional: an SMS confirmation (no email is collected).
@@ -79,7 +85,7 @@ Password sign-in does not need a redirect, but password reset and invite links d
 
 ## Added since: cash workflow, daily closing, reviews, availability
 
-All of these work in the browser demo today. The database side is **drafted in `docs/phase2-schema.sql` and has not been run or tested** — no Supabase project is connected to this repository.
+All of these work in the browser demo today. The database side is **drafted in `supabase/archive/phase2-schema-draft.sql` and has not been run or tested** — no Supabase project is connected to this repository.
 
 | Feature | Draft tables / functions | Rules enforced in the database |
 | --- | --- | --- |

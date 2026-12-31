@@ -9,6 +9,8 @@
  * never double booked. Phase 2 repeats these checks in the database
  * (exclusion constraint on barber + time range, see supabase/migrations/006_indexes_and_constraints.sql).
  */
+import { isLive } from '../lib/supabase'
+import { cancelLive, createBookingLive, findMyAppointmentsLive } from '../supabase/public'
 import type { Appointment, AppointmentItem, AppointmentStatus, AvailabilityRule, BarberRecord, Client, DemoData, ServiceRecord } from '../admin/data/types'
 import { readDb, shortId, updateDb, withBookingLock } from './db'
 import { isPhone } from './auth'
@@ -270,7 +272,7 @@ export interface BookingRequest extends CustomerDetails {
 }
 
 export type BookingError = 'invalid_details' | 'no_services' | 'service_unavailable' | 'invalid' | 'outside_window' | 'no_bookings' | 'too_soon' | 'slot_taken'
-export type BookingResult = { ok: true; appointment: Appointment; manageCode: string } | { ok: false; error: BookingError }
+export type BookingResult = { ok: true; appointment: Pick<Appointment, 'id' | 'ref'> & Partial<Appointment>; manageCode: string } | { ok: false; error: BookingError | 'rate_limited' | 'network' }
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 function randomCode(len: number) {
@@ -289,6 +291,13 @@ function newRef(d: DemoData) {
 
 /** Book online. Re-checks everything inside the locked write. */
 export function createBooking(req: BookingRequest, now = new Date()): Promise<BookingResult> {
+  if (isLive) {
+    // the database re-checks everything (hours, rules, overlaps, rate limits) in one transaction
+    const person = { firstName: req.firstName, lastName: req.lastName, phone: req.phone }
+    if (Object.keys(validateDetails(person)).length) return Promise.resolve({ ok: false, error: 'invalid_details' })
+    if (!req.serviceIds.length) return Promise.resolve({ ok: false, error: 'no_services' })
+    return createBookingLive(req).then((r) => (r.ok ? { ok: true, appointment: { id: '', ref: '', start: r.start, duration: r.duration, price: r.price }, manageCode: '' } : r))
+  }
   return withBookingLock(() => createBookingNow(req, now))
 }
 
@@ -437,7 +446,7 @@ function noteLookup(list: number[], now: number) {
   }
 }
 
-export type LookupResult = { ok: true; appointments: CustomerView[] } | { ok: false; error: 'invalid' | 'rate_limited' }
+export type LookupResult = { ok: true; appointments: CustomerView[] } | { ok: false; error: 'invalid' | 'rate_limited' | 'network' }
 
 /**
  * "My appointments": every appointment of the customer whose first name, last
@@ -446,10 +455,13 @@ export type LookupResult = { ok: true; appointments: CustomerView[] } | { ok: fa
  * does not reveal whether a phone number is known. At most LOOKUP_LIMIT
  * searches per 10 minutes.
  */
-export function findMyAppointments(p: Person, now = new Date(), opts: { live?: boolean } = {}): LookupResult {
+export function findMyAppointments(p: Person, now?: Date, opts?: { live?: boolean }): LookupResult | Promise<LookupResult>
+export function findMyAppointments(p: Person, now = new Date(), opts: { live?: boolean } = {}): LookupResult | Promise<LookupResult> {
   const person = { firstName: p.firstName ?? '', lastName: p.lastName ?? '', phone: p.phone ?? '' }
   const bad = validateDetails(person)
   if (bad.firstName || bad.lastName || bad.phone) return { ok: false, error: 'invalid' }
+  // the database limits the searches per network address and per phone number
+  if (isLive) return findMyAppointmentsLive(person)
   const t = now.getTime()
   // a live refresh of a list already found (same details) is not a new search
   if (!opts.live) {
@@ -470,10 +482,12 @@ export function findBooking(id: string, proof: Proof, now = new Date()): Custome
   return a ? view(d, a, now) : null
 }
 
-export type CancelResult = { ok: true; view: CustomerView } | { ok: false; error: 'not_found' | 'too_late' | 'already_cancelled' }
+export type CancelResult = { ok: true; view: CustomerView } | { ok: false; error: 'not_found' | 'too_late' | 'already_cancelled' | 'rate_limited' | 'network' }
 
 /** The customer cancels their own booking (name + phone checked again here). The time becomes free immediately. */
-export function cancelByCustomer(id: string, proof: Proof, now = new Date()): Promise<CancelResult> {
+export function cancelByCustomer(id: string, proof: Proof, now = new Date(), current?: CustomerView): Promise<CancelResult> {
+  // the database checks the name + phone again and refuses with the same answer for a wrong person
+  if (isLive) return current && 'person' in proof ? cancelLive(current, proof.person) : Promise.resolve({ ok: false, error: 'not_found' })
   return withBookingLock(() =>
     updateDb<CancelResult>((d) => {
       const a = verifyProof(d, id, proof)

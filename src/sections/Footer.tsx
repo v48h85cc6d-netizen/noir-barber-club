@@ -13,7 +13,7 @@ import { Button } from '../components/Button'
 import { SocialLinks } from '../components/SocialIcons'
 import { navLinks, site } from '../data/site'
 import { scrollToId } from '../lib/scroll'
-import { nextFreeChair } from '../lib/schedule'
+import { useNextFreeChair } from '../lib/schedule'
 import { useBooking } from '../context/booking'
 import { relativeDay, useI18n, type Dict } from '../i18n'
 
@@ -40,7 +40,7 @@ export function Footer() {
   const { prefill } = useContact()
   const { open } = useBooking()
   const { t, locale, fmt } = useI18n()
-  const [next] = useState(() => nextFreeChair())
+  const next = useNextFreeChair()
   const [form, setForm] = useState<Form>(empty)
   const [tried, setTried] = useState(false)
   const [sent, setSent] = useState(false)

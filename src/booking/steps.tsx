@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, Check, Info } from 'lucide-react'
+import { ArrowRight, Check, Info, Loader2 } from 'lucide-react'
 import { serviceCategories } from '../data/content'
 import { useBooking } from '../context/booking'
 import { bookingDays, bookingsClosed, customerCanBook, fromKey, getSlots, shopOpen, toKey, validateDetails } from '../demo/bookings'
 import { Img } from '../components/Img'
 import { useI18n } from '../i18n'
 import { useCatalog } from './catalog'
+import { isLive, isoToShop } from '../lib/supabase'
+import { useLiveDays, useLiveSlots } from '../supabase/public'
 import { useSelection } from './Summary'
 
 /* ———————————————————————— Shared ———————————————————————— */
@@ -133,9 +135,12 @@ export function StepBarber({ onPicked }: { onPicked: () => void }) {
   const { state, dispatch } = useBooking()
   const { t } = useI18n()
   const { barbers, db } = useCatalog()
+  const liveDays = useLiveDays(isLive ? barbers.map((b) => b.id) : [])
   const pick = (id: string) => {
     dispatch({ type: 'barber', id })
-    if (state.date && !customerCanBook(db, id, fromKey(state.date))) dispatch({ type: 'date', date: null })
+    // a date this barber cannot be booked on is cleared (live: from the database's calendar)
+    const canBook = (date: string) => (isLive ? liveDays[id]?.[date] === null : customerCanBook(db, id, fromKey(date)))
+    if (state.date && !canBook(state.date)) dispatch({ type: 'date', date: null })
     onPicked()
   }
   const people = t.barbers.people as Record<string, { role: string } | undefined>
@@ -165,14 +170,28 @@ export function StepDateTime({ onPicked }: { onPicked: () => void }) {
   const { t, fmt } = useI18n()
   const { db, barbers } = useCatalog()
   const sel = useSelection()
-  const [{ days, todayKey }] = useState(() => ({ days: bookingDays(db), todayKey: toKey(new Date()) }))
+  const [{ demoDays, todayKey }] = useState(() => ({ demoDays: isLive ? [] : bookingDays(db), todayKey: isLive ? isoToShop(new Date().toISOString()).date : toKey(new Date()) }))
   const barber = barbers.find((b) => b.id === state.barberId)
   const date = state.date ? fromKey(state.date) : null
+  // live: the calendar and the free times come from the database (shop time zone)
+  const liveDays = useLiveDays(isLive ? barbers.map((b) => b.id) : [])
+  const liveSlots = useLiveSlots(isLive ? state.barberId : null, state.date, isLive && sel.duration ? state.serviceIds : [])
+  const liveKeys = isLive ? [...new Set(Object.values(liveDays).flatMap((m) => (m ? Object.keys(m) : [])))].sort() : []
+  const days = isLive ? liveKeys.map(fromKey) : demoDays
+  const dayInfo = (d: Date) => {
+    if (!isLive) return { noBookings: bookingsClosed(db, d), open: shopOpen(db, d), disabled: !customerCanBook(db, state.barberId, d) }
+    const key = toKey(d)
+    const reason = state.barberId ? liveDays[state.barberId]?.[key] : barbers.some((b) => liveDays[b.id]?.[key] === null) ? null : 'not_working'
+    return { noBookings: reason === 'closed', open: barbers.some((b) => liveDays[b.id]?.[key] === null || liveDays[b.id]?.[key] === 'barber_off'), disabled: reason !== null }
+  }
   // recomputed whenever bookings change (this tab or another), so taken times disappear live
-  const slots = useMemo(
-    () => (state.date && state.barberId && sel.duration ? getSlots(db, state.barberId, fromKey(state.date), sel.duration) : []),
+  const demoSlots = useMemo(
+    () => (!isLive && state.date && state.barberId && sel.duration ? getSlots(db, state.barberId, fromKey(state.date), sel.duration) : []),
     [db, state.date, state.barberId, sel.duration],
   )
+  const slots = isLive ? (liveSlots.times ?? []).map((time) => ({ time, available: true })) : demoSlots
+  const loadingDays = isLive && !days.length
+  const loadingSlots = isLive && !!date && liveSlots.times === null
   const groups = [
     { label: t.steps.morning, test: (h: number) => h < 12 },
     { label: t.steps.afternoon, test: (h: number) => h >= 12 && h < 17 },
@@ -184,12 +203,15 @@ export function StepDateTime({ onPicked }: { onPicked: () => void }) {
     <div>
       <p className="-mt-2 mb-5 text-sm text-paper/50">{t.steps.dateIntro(barber?.name ?? null, sel.duration)}</p>
       <div className="grid grid-cols-4 gap-1.5 xs:grid-cols-5 sm:grid-cols-7">
+        {loadingDays && (
+          <div className="col-span-full flex justify-center py-6 text-paper/40" aria-busy="true">
+            <Loader2 className="size-5 animate-spin" />
+          </div>
+        )}
         {days.map((d) => {
           const key = toKey(d)
           // Yusuf's "No bookings" days and days off are not selectable (and have no times)
-          const noBookings = bookingsClosed(db, d)
-          const open = shopOpen(db, d)
-          const disabled = !customerCanBook(db, state.barberId, d)
+          const { noBookings, open, disabled } = dayInfo(d)
           const on = state.date === key
           return (
             <button
@@ -213,8 +235,12 @@ export function StepDateTime({ onPicked }: { onPicked: () => void }) {
 
       {date && (
         <div className="mt-8">
-          <div className="mb-4 text-sm text-paper/50">{t.steps.freeCount(fmt.date(date, { weekday: 'long', day: 'numeric', month: 'long' }), free)}</div>
-          {free === 0 ? (
+          {!loadingSlots && <div className="mb-4 text-sm text-paper/50">{t.steps.freeCount(fmt.date(date, { weekday: 'long', day: 'numeric', month: 'long' }), free)}</div>}
+          {loadingSlots ? (
+            <div className="flex justify-center py-8 text-paper/40" aria-busy="true">
+              <Loader2 className="size-5 animate-spin" />
+            </div>
+          ) : free === 0 ? (
             <div className="rounded-xl border border-line p-8 text-center text-paper/70">{t.steps.fullyBooked}</div>
           ) : (
             <div className="space-y-6">

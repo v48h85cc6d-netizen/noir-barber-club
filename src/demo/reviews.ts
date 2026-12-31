@@ -21,6 +21,8 @@
 import type { DemoData, Review, ReviewCategory } from '../admin/data/types'
 import { REVIEW_CATEGORIES } from '../admin/data/types'
 import { shortId, updateDb, useDb, withBookingLock } from './db'
+import { isLive } from '../lib/supabase'
+import { submitReviewLive, useLiveReviews } from '../supabase/public'
 
 export const REVIEW_MAX = 1000
 export const NAME_MIN = 2
@@ -30,7 +32,7 @@ export const MIN_FILL_MS = 3000
 export const PER_HOUR = 3
 
 export type ReviewField = 'barber' | 'name' | 'rating' | 'comment'
-export type ReviewError = 'invalid' | 'links' | 'too_fast' | 'rate_limited' | 'duplicate'
+export type ReviewError = 'invalid' | 'links' | 'too_fast' | 'rate_limited' | 'duplicate' | 'network'
 
 export interface ReviewInput {
   barberId: string
@@ -42,6 +44,8 @@ export interface ReviewInput {
   startedAt: number
   /** honeypot: a hidden field people never fill in */
   website?: string
+  /** live database: the barbers that can be reviewed (the database checks again) */
+  barberIds?: string[]
 }
 
 const isStar = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 5
@@ -95,6 +99,15 @@ const HOUR = 3600_000
 export function submitReview(input: ReviewInput, now = new Date(), device = deviceId()): Promise<SubmitResult> {
   if (input.website) return Promise.resolve({ ok: false, error: 'invalid' })
   if (!Number.isFinite(input.startedAt) || now.getTime() - input.startedAt < MIN_FILL_MS) return Promise.resolve({ ok: false, error: 'too_fast' })
+  if (isLive) {
+    // the database checks it all again and limits submissions per network address (no device id is sent)
+    const bad = validateReview(input, input.barberIds ?? [input.barberId])
+    if (bad === 'links') return Promise.resolve({ ok: false, error: 'links' })
+    if (bad) return Promise.resolve({ ok: false, error: 'invalid', field: bad })
+    return submitReviewLive({ barberId: input.barberId, name: cleanName(input.name), rating: input.rating, comment: cleanComment(input.comment ?? ''), lang: input.lang }).then((r) =>
+      r.ok ? { ok: true, review: { id: '', barberId: input.barberId, authorName: cleanName(input.name), rating: input.rating, categories: {}, comment: '', createdAt: now.toISOString(), status: 'pending' } } : r,
+    )
+  }
   return withBookingLock(() =>
     updateDb<SubmitResult>((d) => {
       if (!Array.isArray(d.reviews)) d.reviews = []
@@ -183,6 +196,14 @@ export function reviewStats(list: Pick<Review, 'rating' | 'categories'>[]): Revi
 /** Live public reviews and statistics for the website. */
 export function usePublicReviews(barberId?: string) {
   const d = useDb()
+  const live = useLiveReviews()
+  if (isLive) {
+    // approved reviews and the averages from the database (empty until it has answered: never a made-up number)
+    const list = (live?.list ?? []).filter((r) => !barberId || r.barberId === barberId)
+    const s = live?.stats[barberId ?? '']
+    const own = reviewStats(list)
+    return { list, stats: { ...own, ...(s ? { count: s.count, average: s.average, distribution: s.distribution } : {}) } }
+  }
   const list = publicReviews(d, barberId)
   return { list, stats: reviewStats(list) }
 }

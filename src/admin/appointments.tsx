@@ -7,6 +7,7 @@ import { clientName, fromKey, slotsForBarber, toKey, workWindows } from '../demo
 import { useAdminT } from './i18n'
 import { BarberAvatar, Btn, Empty, Field, Segmented, Select, Sheet, StatePill, Tag, inputCls, useAct, useNow, useToast } from './ui'
 import { sendConfirmation } from '../booking/mail'
+import { isLive } from '../lib/supabase'
 
 /** Block colours for the day board, by state (the label is always shown too). */
 export const BLOCK: Record<ApptState, string> = {
@@ -214,7 +215,7 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
           {!a.payment && !canPay && state === 'scheduled' && <p className="text-xs text-paper/50">{t.pay.fromStart(hhmm(a.start))}</p>}
 
           {/* online bookings no longer ask for an email: the panel only shows for (older) bookings that have one */}
-          {a.status !== 'cancelled' && !!client?.email && <MailPanel appt={a} hasEmail />}
+          {!isLive && a.status !== 'cancelled' && !!client?.email && <MailPanel appt={a} hasEmail />}
 
           {a.cancelled && <p className="text-sm text-paper/60">{t.appt.cancelledBy(who(a.cancelled.by, a.cancelled.name), when(a.cancelled.at))}</p>}
 
@@ -246,8 +247,8 @@ export function AppointmentSheet({ appt, onClose, onEdit }: { appt: Appointment 
               <div className="mt-3 flex flex-wrap gap-2">
                 <Btn
                   tone="danger"
-                  onClick={() => {
-                    if (act(setStatus(a.id, 'cancelled'), t.appt.cancelled)) setConfirmCancel(false)
+                  onClick={async () => {
+                    if (await act(setStatus(a.id, 'cancelled'), t.appt.cancelled)) setConfirmCancel(false)
                   }}
                 >
                   {t.appt.cancel}
@@ -351,7 +352,7 @@ export function AppointmentForm({ open, onClose, editing, initial }: { open: boo
       ? await updateAppointment(editing.id, base)
       : await createAppointment({ ...base, source, ...(mode === 'existing' ? { clientId: clientId! } : { customer: { firstName: first, lastName: last, phone, ...(email.trim() ? { email } : {}) } }) } as AppointmentInput)
     setBusy(false)
-    if (act(r, editing ? t.appt.updated : t.appt.created)) onClose()
+    if (await act(r, editing ? t.appt.updated : t.appt.created)) onClose()
   }
 
   return (
@@ -412,9 +413,12 @@ export function AppointmentForm({ open, onClose, editing, initial }: { open: boo
                   <Field label={t.form.phone}>
                     <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={22} placeholder="+389 70 123 456" className={inputCls} />
                   </Field>
-                  <Field label={t.form.emailOpt}>
-                    <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder="name@example.com" className={inputCls} />
-                  </Field>
+                  {/* the database stores no customer emails (no confirmation emails are sent) */}
+                  {!isLive && (
+                    <Field label={t.form.emailOpt}>
+                      <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder="name@example.com" className={inputCls} />
+                    </Field>
+                  )}
                 </div>
               )}
             </>

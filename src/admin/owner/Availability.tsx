@@ -111,10 +111,10 @@ function RulePanel({ scope, barber, onOpen }: { scope: AvailabilityScope; barber
   const offWord = isShop ? t.avail.noBookings : t.avail.off
   const onWord = isShop ? t.avail.accepting : t.avail.on
 
-  const apply = (off: boolean) => {
+  const apply = async (off: boolean) => {
     if (!picked) return
     if (off && pickedAppts.length && !warn) return setWarn(true)
-    if (act(setDayAvailability(scope, picked, off, note), t.avail.saved)) {
+    if (await act(setDayAvailability(scope, picked, off, note), t.avail.saved)) {
       setWarn(false)
       setNote('')
     }
@@ -323,7 +323,7 @@ function WeeklyRules({ scope, rules, name }: { scope: AvailabilityScope; rules: 
                 <div className="space-y-2">
                   <DayChips value={editDays} onChange={setEditDays} testId={`editDays-${scope}`} />
                   <div className="flex gap-2">
-                    <Btn size="sm" tone="primary" disabled={!editDays.length} onClick={() => act(updateRule(scope, r.id, { weekdays: editDays }), t.avail.ruleUpdated) && setEditing(null)}>
+                    <Btn size="sm" tone="primary" disabled={!editDays.length} onClick={async () => (await act(updateRule(scope, r.id, { weekdays: editDays }), t.avail.ruleUpdated)) && setEditing(null)}>
                       {t.common.save}
                     </Btn>
                     <Btn size="sm" onClick={() => setEditing(null)}>
@@ -369,8 +369,8 @@ function WeeklyRules({ scope, rules, name }: { scope: AvailabilityScope; rules: 
             tone="primary"
             disabled={!days.length}
             data-testid={`addWeekly-${scope}`}
-            onClick={() => {
-              if (act(addWeeklyRule(scope, days, note), t.avail.ruleAdded)) {
+            onClick={async () => {
+              if (await act(addWeeklyRule(scope, days, note), t.avail.ruleAdded)) {
                 setDays([])
                 setNote('')
               }

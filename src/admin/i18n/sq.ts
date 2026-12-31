@@ -119,6 +119,19 @@ const sq: AdminDict = {
     errInvalid: 'Email-i ose fjalëkalimi është i gabuar.',
     errInactive: 'Kjo llogari është çaktivizuar.',
   },
+  /** live database mode (Supabase) */
+  live: {
+    saved: 'U ruajt',
+    loading: 'Po ngarkohet…',
+    loadError: 'Të dhënat nuk u ngarkuan. Kontrollo lidhjen dhe provo përsëri.',
+    retry: 'Provo përsëri',
+    network: 'Nuk ka lidhje me serverin. Asgjë nuk u ndryshua — provo përsëri.',
+    sessionExpired: 'Seanca jote ka skaduar. Të lutem identifikohu përsëri.',
+    unknown: 'Diçka shkoi keq. Asgjë nuk u ndryshua — provo përsëri.',
+    errNetwork: 'Serveri nuk arrihet. Kontrollo lidhjen dhe provo përsëri.',
+    errRate: 'Shumë përpjekje për hyrje. Prit disa minuta dhe provo përsëri.',
+    forgotNote: 'Fjalëkalimet e stafit i menaxhon Yusufi. Kërkoji të të vendosë një fjalëkalim të ri.',
+  },
   nav: {
     reviews: 'Vlerësime',
     overview: 'Përmbledhje',

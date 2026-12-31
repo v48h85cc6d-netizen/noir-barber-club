@@ -4,12 +4,12 @@ Template: `.env.example` (placeholders only). Real values never go into a commit
 
 | Variable | Kind | Local (`.env.local`) | Netlify | Used by |
 | --- | --- | --- | --- | --- |
-| `VITE_SUPABASE_URL` | public | yes | yes (Builds; all deploy contexts) | website (after the switch) |
+| `VITE_SUPABASE_URL` | public | yes | yes (Builds) — first only for draft contexts, see CONNECT_GUIDE.md | website: both set → Supabase mode |
 | `VITE_SUPABASE_ANON_KEY` | public (publishable/anon key) | yes | yes (Builds) | website |
 | `VITE_ANALYTICS_SCRIPT_URL`, `VITE_MARKETING_SCRIPT_URL` | public, **leave empty** | — | — | consent gate (no service exists) |
 | `RESEND_API_KEY` | **secret** | only if testing functions locally | yes (Functions scope) | `netlify/functions/booking-confirmation.mts` |
 | `EMAIL_FROM`, `EMAIL_FROM_NAME` | config | optional | yes (Functions) | same |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | public values, server copy | optional | yes (Functions) | a function verifying a staff token (planned) |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | public values, server copy | optional | yes (Functions) | not used yet (reserved for a future function that verifies a staff token) |
 
 ## Rules
 - Anything starting with `VITE_` is copied into the public website bundle at build time → **public values only**.

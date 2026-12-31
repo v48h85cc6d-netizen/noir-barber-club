@@ -118,6 +118,19 @@ const en = {
     errInvalid: 'Email or password is incorrect.',
     errInactive: 'This account has been deactivated.',
   },
+  /** live database mode (Supabase) */
+  live: {
+    saved: 'Saved',
+    loading: 'Loading…',
+    loadError: 'The data could not be loaded. Check the connection and try again.',
+    retry: 'Try again',
+    network: 'No connection to the server. Nothing was changed — try again.',
+    sessionExpired: 'Your session has expired. Please sign in again.',
+    unknown: 'Something went wrong. Nothing was changed — try again.',
+    errNetwork: 'The server cannot be reached. Check the connection and try again.',
+    errRate: 'Too many sign-in attempts. Wait a few minutes and try again.',
+    forgotNote: 'Staff passwords are managed by Yusuf. Ask him to set a new password for you.',
+  },
   nav: {
     reviews: 'Reviews',
     overview: 'Overview',

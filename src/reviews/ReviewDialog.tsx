@@ -50,13 +50,13 @@ export function ReviewDialog({ barberId, onClose }: { barberId: string | null; o
       return
     }
     setBusy(true)
-    const res = await submitReview({ barberId: barber, name: cleanName(name), rating, comment, lang: locale, startedAt, website })
+    const res = await submitReview({ barberId: barber, name: cleanName(name), rating, comment, lang: locale, startedAt, website, barberIds: ids })
     setBusy(false)
     if (res.ok) setDone(true)
     else setErr(res.error)
   }
 
-  const errorText = (e: ReviewError) => (e === 'duplicate' ? r.errors.duplicate(barberName) : r.errors[e])
+  const errorText = (e: ReviewError) => (e === 'duplicate' ? r.errors.duplicate(barberName) : e === 'network' ? t.live.errNetwork : r.errors[e])
 
   return (
     <Modal open={!!barberId} onClose={onClose} label={r.title}>

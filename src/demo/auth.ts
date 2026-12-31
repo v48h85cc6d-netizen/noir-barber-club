@@ -17,6 +17,8 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { DemoAccount, DemoData, Role } from '../admin/data/types'
 import { readDb, subscribeDb } from './db'
 import { sha256 } from './sha256'
+import { isLive } from '../lib/supabase'
+import { supabaseAuth } from '../supabase/auth'
 
 export type AccountRole = Role
 
@@ -32,7 +34,7 @@ export interface AuthSession {
   expiresAt: string
 }
 
-export type AuthError = 'invalid_credentials' | 'wrong_area' | 'inactive'
+export type AuthError = 'invalid_credentials' | 'wrong_area' | 'inactive' | 'network' | 'rate_limited'
 
 export type AuthResult = { ok: true; value: AuthSession } | { ok: false; error: AuthError; accountRole?: AccountRole }
 
@@ -43,12 +45,14 @@ export interface SignInOptions {
 
 export interface AuthService {
   getSession(): AuthSession | null
+  /** false while a stored session is still being checked with the server (Supabase, on page load) */
+  isReady(): boolean
   /** The owner and the barber login pages each accept only their own role. */
-  signIn(email: string, password: string, area: AccountRole, opts?: SignInOptions): AuthResult
+  signIn(email: string, password: string, area: AccountRole, opts?: SignInOptions): AuthResult | Promise<AuthResult>
   /** One staff entrance for both roles. The role is taken from the stored account, never from the page. */
-  signInStaff(email: string, password: string, opts?: SignInOptions): AuthResult
+  signInStaff(email: string, password: string, opts?: SignInOptions): AuthResult | Promise<AuthResult>
   /** Ends the session in this browser — every tab, remembered or not. Always works. */
-  signOut(): void
+  signOut(): void | Promise<void>
   subscribe(cb: () => void): () => void
 }
 
@@ -200,6 +204,7 @@ function check(email: string, password: string): { ok: true; acc: DemoAccount } 
 
 export const localDemoAuth: AuthService = {
   getSession: currentSession,
+  isReady: () => true,
 
   signIn(email, password, area, opts = {}) {
     const r = check(email, password)
@@ -250,15 +255,18 @@ export const localDemoAuth: AuthService = {
   },
 }
 
-/** The active auth implementation. Phase 2: swap for Supabase Auth here. */
-export const auth: AuthService = localDemoAuth
+/**
+ * The active auth implementation: Supabase Auth when the project is configured
+ * (VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY), otherwise this local demo.
+ */
+export const auth: AuthService = isLive ? supabaseAuth : localDemoAuth
 
 /** React hook: the signed-in staff account, or null. Updates on sign-in/out in any tab. */
 export function useSession(): AuthSession | null {
   const session = useSyncExternalStore(auth.subscribe, auth.getSession, auth.getSession)
-  // while the dashboard is in use, renew the session (like a token refresh)
+  // while the dashboard is in use, renew the session (like a token refresh); Supabase refreshes its own tokens
   useEffect(() => {
-    if (!session) return
+    if (!session || isLive) return
     refreshSession()
     const onActive = () => document.visibilityState === 'visible' && refreshSession()
     const timer = window.setInterval(refreshSession, SESSION_POLICY.refreshMinutes * 60_000)
@@ -269,6 +277,11 @@ export function useSession(): AuthSession | null {
     }
   }, [session])
   return session
+}
+
+/** React hook: false until a stored session has been checked (always true in the demo). */
+export function useAuthReady(): boolean {
+  return useSyncExternalStore(auth.subscribe, auth.isReady, auth.isReady)
 }
 
 /** Where each role belongs after signing in. */

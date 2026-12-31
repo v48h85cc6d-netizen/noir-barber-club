@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { I18nProvider } from '../i18n'
-import { auth, LOGIN_PATH, useSession, type AuthSession } from '../demo/auth'
+import { auth, LOGIN_PATH, useAuthReady, useSession, type AuthSession } from '../demo/auth'
+import { isLive } from '../lib/supabase'
 import { DemoStoreProvider, type Session } from './data/store'
+import { SupabaseStoreProvider } from '../supabase/store'
 import { ToastProvider } from './ui'
 import './admin.css'
 
@@ -13,12 +15,14 @@ const BarberApp = lazy(() => import('./barber/BarberApp'))
  * /admin — Yusuf Barber staff dashboards (Yusuf = owner, Besir = barber).
  * Access is decided from the signed-in account's role on every route, not by
  * hiding links: a barber who types /admin/owner is sent to his own app.
- * Customers have no accounts at all. DEMO: the session comes
- * from the local mock auth (src/demo/auth.ts); the real backend repeats every
- * check on the server.
+ * Customers have no accounts at all. The session comes from
+ * Supabase Auth when the project is configured, otherwise from the local mock
+ * (src/demo/auth.ts); the database repeats every check (row-level security).
  */
 export default function AdminApp() {
   const session = useSession()
+  // Supabase: the stored session is checked with the server before anything private is shown
+  const ready = useAuthReady()
 
   useEffect(() => {
     document.title = 'Yusuf Barber · Dashboard'
@@ -43,7 +47,7 @@ export default function AdminApp() {
     <I18nProvider key={staff?.accountId ?? 'guest'} storageKey={staff ? `yb.admin.locale.${staff.accountId}` : 'yb.locale'} manageDocument={false}>
       <BrowserRouter basename="/admin">
         <ToastProvider>
-          <StaffRoutes session={session} />
+          {ready ? <StaffRoutes session={session} /> : <div className="min-h-svh" aria-busy="true" />}
         </ToastProvider>
       </BrowserRouter>
     </I18nProvider>
@@ -62,14 +66,16 @@ const markSession = () => {
 
 function StaffRoutes({ session }: { session: AuthSession | null }) {
   // Logout always works, with or without "Remember me": the session is cleared first, then the login page opens.
-  const signOut = () => {
+  const signOut = async () => {
     signingOut = true
-    auth.signOut()
+    await auth.signOut()
     toLogin('signedout')
   }
 
   const home = session ? (session.role === 'owner' ? '/owner' : '/barber') : null
-  const asStore = (s: AuthSession): Session => ({ mode: 'demo', userId: s.accountId, name: s.name, role: s.role as Session['role'], barberId: s.barberId })
+  const asStore = (s: AuthSession): Session => ({ mode: isLive ? 'supabase' : 'demo', userId: s.accountId, name: s.name, role: s.role as Session['role'], barberId: s.barberId })
+  // the same screens on either data source: the browser demo or the Supabase database
+  const Provider = isLive ? SupabaseStoreProvider : DemoStoreProvider
 
   return (
     <Routes>
@@ -79,11 +85,11 @@ function StaffRoutes({ session }: { session: AuthSession | null }) {
         element={
           <Guard session={session} role="owner">
             {(s) => (
-              <DemoStoreProvider key={s.accountId} session={asStore(s)}>
+              <Provider key={s.accountId} session={asStore(s)}>
                 <Lazy>
                   <OwnerApp onSignOut={signOut} />
                 </Lazy>
-              </DemoStoreProvider>
+              </Provider>
             )}
           </Guard>
         }
@@ -93,11 +99,11 @@ function StaffRoutes({ session }: { session: AuthSession | null }) {
         element={
           <Guard session={session} role="barber">
             {(s) => (
-              <DemoStoreProvider key={s.accountId} session={asStore(s)}>
+              <Provider key={s.accountId} session={asStore(s)}>
                 <Lazy>
                   <BarberApp onSignOut={signOut} />
                 </Lazy>
-              </DemoStoreProvider>
+              </Provider>
             )}
           </Guard>
         }

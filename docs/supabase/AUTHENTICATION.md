@@ -10,8 +10,10 @@
 **No password appears in any file of this project.** Passwords are set by you in the Supabase dashboard
 (or each person sets their own through a password-reset/invite email).
 
-> The current demo login (owner@gmail.com / barber@gmail.com, stored in the browser) stays until the
-> frontend is switched. After the switch only the two Supabase accounts above work.
+> The demo login (owner@gmail.com / barber@gmail.com, stored in the browser) is used only while the website is
+> built without Supabase values. In Supabase mode only the two Supabase accounts above work. The implementation is
+> `src/supabase/auth.ts` (FRONTEND_INTEGRATION.md); tested locally with a mock Auth server, not yet on Supabase.
+> There is no password-reset page on the website: Yusuf sets new passwords in the Supabase dashboard.
 
 ## Dashboard settings (you configure these — names can differ slightly in the dashboard)
 
@@ -44,7 +46,7 @@ A user who somehow gets an Auth account without a `staff_profiles` row has **no 
 - Values the website keeps in storage (e.g. a cached role for drawing the menu) are only for display; the
   database re-checks every read and write.
 
-## The `/login` flow after the switch (same page, same routes)
+## The `/login` flow in Supabase mode (same page, same routes) — implemented in `src/supabase/auth.ts`
 
 ```ts
 // 1. sign in (existing form: email + password + "Remember me")

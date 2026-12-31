@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Loader2 } from 'lucide-react'
 import { I18nProvider } from '../i18n'
 import { auth, isEmail, useSession } from '../demo/auth'
+import { isLive } from '../lib/supabase'
 import { useAdminT } from './i18n'
 import { AuthLayout, DemoAuthNote, FormAlert, PasswordField, TextField } from './auth-ui'
 import './admin.css'
@@ -70,15 +71,16 @@ function StaffSignIn() {
     setError(null)
     if (Object.keys(errs).length) return
     setBusy(true)
-    // let the loading state paint before the (synchronous) demo check
-    await new Promise((r) => setTimeout(r, 250))
-    const r = auth.signInStaff(email, password, { remember })
+    // let the loading state paint before the (synchronous) demo check; Supabase answers over the network
+    if (!isLive) await new Promise((r) => setTimeout(r, 250))
+    const r = await auth.signInStaff(email, password, { remember })
     if (r.ok) {
       window.location.assign(dashboardFor(r.value.role))
       return
     }
     setBusy(false)
-    setError({ text: r.error === 'inactive' ? s.errInactive : s.errInvalid })
+    const l = t.live
+    setError({ text: r.error === 'inactive' ? s.errInactive : r.error === 'network' ? l.errNetwork : r.error === 'rate_limited' ? l.errRate : s.errInvalid })
   }
 
   return (
@@ -152,7 +154,7 @@ function StaffSignIn() {
             {s.forgot}
           </button>
         </div>
-        {showForgot && <p className="rounded-xl border border-paper/10 bg-white/60 p-3 text-sm text-paper/70">{s.forgotNote}</p>}
+        {showForgot && <p className="rounded-xl border border-paper/10 bg-white/60 p-3 text-sm text-paper/70">{isLive ? t.live.forgotNote : s.forgotNote}</p>}
         <button type="submit" disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-paper text-sm font-medium text-ink transition-colors hover:bg-paper/90 disabled:opacity-70">
           {busy ? (
             <>
@@ -165,7 +167,7 @@ function StaffSignIn() {
           )}
         </button>
       </form>
-      <DemoAuthNote>{t.login.demoNote}</DemoAuthNote>
+      {!isLive && <DemoAuthNote>{t.login.demoNote}</DemoAuthNote>}
     </AuthLayout>
   )
 }

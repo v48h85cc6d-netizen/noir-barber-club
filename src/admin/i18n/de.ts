@@ -119,6 +119,19 @@ const de: AdminDict = {
     errInvalid: 'E-Mail oder Passwort ist falsch.',
     errInactive: 'Dieses Konto wurde deaktiviert.',
   },
+  /** live database mode (Supabase) */
+  live: {
+    saved: 'Gespeichert',
+    loading: 'Wird geladen…',
+    loadError: 'Die Daten konnten nicht geladen werden. Prüfe die Verbindung und versuche es erneut.',
+    retry: 'Erneut versuchen',
+    network: 'Keine Verbindung zum Server. Es wurde nichts geändert — bitte erneut versuchen.',
+    sessionExpired: 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.',
+    unknown: 'Etwas ist schiefgelaufen. Es wurde nichts geändert — bitte erneut versuchen.',
+    errNetwork: 'Der Server ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.',
+    errRate: 'Zu viele Anmeldeversuche. Warte ein paar Minuten und versuche es erneut.',
+    forgotNote: 'Passwörter des Teams verwaltet Yusuf. Bitte ihn, dir ein neues Passwort zu setzen.',
+  },
   nav: {
     reviews: 'Bewertungen',
     overview: 'Übersicht',

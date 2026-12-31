@@ -5,6 +5,7 @@ import { AlertCircle, ArrowRight, CalendarSearch, Info, Loader2, RotateCcw, X } 
 import { STEPS, detailsComplete, firstIncomplete, useBooking, type StepIndex } from '../context/booking'
 import { site } from '../data/site'
 import { createBooking } from '../demo/bookings'
+import { isLive } from '../lib/supabase'
 import { SlideToConfirm, type SlideResult } from './SlideToConfirm'
 import { StepBarber, StepDateTime, StepDetails, StepServices } from './steps'
 import { SummaryRow, useSelection } from './Summary'
@@ -174,7 +175,10 @@ function BookingFlow() {
       setDir(-1)
       dispatch({ type: 'step', step: 1 })
       setError(t.panel.errService)
-    } else setError(r.error === 'outside_window' ? t.panel.errWindow : r.error === 'no_bookings' ? t.panel.errNoBookings : t.panel.errGeneric)
+    } else
+      setError(
+        r.error === 'outside_window' ? t.panel.errWindow : r.error === 'no_bookings' ? t.panel.errNoBookings : r.error === 'rate_limited' ? t.live.errRate : r.error === 'network' ? t.live.errNetwork : t.panel.errGeneric,
+      )
     return { ok: false }
   }
 
@@ -233,7 +237,7 @@ function BookingFlow() {
       </div>
 
       <div className="flex items-center gap-3 border-t border-line px-5 py-3.5 md:px-8">
-        {(done || state.step < 4) && <span className="label min-w-0 flex-1 truncate text-paper/45">{done ? t.panel.footerDone : summary || t.panel.nothingYet}</span>}
+        {(done || state.step < 4) && <span className="label min-w-0 flex-1 truncate text-paper/45">{done ? (isLive ? t.live.footerDone : t.panel.footerDone) : summary || t.panel.nothingYet}</span>}
         {!done && state.step === 4 && (
           <>
             {!booked && (
@@ -314,6 +318,8 @@ function Review({ onEdit }: { onEdit: (s: StepIndex) => void }) {
 
 export function DemoNote({ className = '' }: { className?: string }) {
   const { t } = useI18n()
+  // bookings on the real database reach the shop: no demo notice
+  if (isLive) return null
   return (
     <p className={`flex gap-3 rounded-xl border border-dashed border-paper/20 p-4 text-xs leading-relaxed text-paper/55 ${className}`}>
       <Info className="mt-px size-4 shrink-0" strokeWidth={1.5} />

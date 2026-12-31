@@ -191,9 +191,9 @@ function BarberPanel({ b }: { b: BarberRecord }) {
           <Btn
             tone="gold"
             className="sm:col-span-2"
-            onClick={() => {
+            onClick={async () => {
               const n = conflicts(blk.from, blk.to, blk.whole ? undefined : blk.start, blk.whole ? undefined : blk.end)
-              const ok = act(addBlock(b.id, { from: blk.from, to: blk.to, reason: blk.reason.trim(), ...(blk.whole ? {} : { start: blk.start, end: blk.end }) }))
+              const ok = await act(addBlock(b.id, { from: blk.from, to: blk.to, reason: blk.reason.trim(), ...(blk.whole ? {} : { start: blk.start, end: blk.end }) }))
               if (ok && n) window.alert(t.barbers.conflict(n))
               if (ok) setBlk({ ...blk, reason: '' })
             }}

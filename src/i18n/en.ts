@@ -4,6 +4,13 @@
  * enforces it). Rich headings are split into parts so the bold half can be styled.
  */
 const en = {
+  /** messages used only with the live database (Supabase) */
+  live: {
+    footerDone: 'Booked · pay in cash at the shop',
+    preview: (phone: string) => `Online booking · questions? call ${phone}`,
+    errNetwork: 'No connection to the booking system. Nothing was saved — please try again.',
+    errRate: 'Too many requests from this connection or phone number. Please try again later or call the shop.',
+  },
   meta: {
     title: 'Yusuf Barber — Book your barber online',
     description: 'Yusuf Barber — fades, classic haircuts and beard trims. Book Yusuf or Besir online and pay in cash at the shop.',

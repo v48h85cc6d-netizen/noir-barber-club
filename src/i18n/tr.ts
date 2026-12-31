@@ -1,6 +1,13 @@
 import type { Dict } from './en'
 
 const tr: Dict = {
+  /** messages used only with the live database (Supabase) */
+  live: {
+    footerDone: 'Rezervasyon yapıldı · ödeme salonda nakit',
+    preview: (phone: string) => `Online rezervasyon · sorular için ${phone} numarasını ara`,
+    errNetwork: 'Rezervasyon sistemine bağlantı yok. Hiçbir şey kaydedilmedi — lütfen tekrar dene.',
+    errRate: 'Bu bağlantıdan veya telefon numarasından çok fazla istek geldi. Lütfen daha sonra tekrar dene ya da salonu ara.',
+  },
   meta: {
     title: 'Yusuf Barber — Berberini online rezerve et',
     description: 'Yusuf Barber — fade, klasik saç kesimi ve sakal düzeltme. Yusuf veya Besir için online randevu al, ödemeyi dükkânda nakit yap.',

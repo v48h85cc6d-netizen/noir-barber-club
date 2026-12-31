@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { I18nProvider } from './i18n'
 import { startBackgroundMusicOnFirstInteraction } from './lib/backgroundMusic'
 import { bootOptionalServices } from './lib/consent'
+import { prefetchCatalog } from './supabase/public'
 
 // /admin (the staff dashboards) and /login (the shared staff login) load on demand.
 // /account (old customer accounts) no longer exists: customers book without an account.
@@ -26,6 +27,9 @@ document.addEventListener('gesturechange', stopZoom, { passive: false })
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault() }, { passive: false })
 
 const root = createRoot(document.getElementById('root')!)
+
+// live database: load prices, durations and barbers before the booking panel is opened
+if (!isAdmin && !isStaffLogin) prefetchCatalog()
 
 if (/^\/account(\/|$)/.test(window.location.pathname)) window.history.replaceState(null, '', '/?manage')
 

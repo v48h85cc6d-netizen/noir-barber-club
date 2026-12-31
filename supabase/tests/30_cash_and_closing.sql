@@ -35,6 +35,10 @@ select public.confirm_daily_closing(:'pthu', 900, 'Short 50 — counted twice') 
 select test.ok((select expected_mkd = 950 and actual_mkd = 900 and difference_mkd = -50 and revision = 1 and confirmed_by_name = 'Yusuf'
                 from public.daily_cash_closings where id = :'c1'), 'closing stores expected 950, counted 900, difference −50');
 select test.throws(format($$select public.confirm_daily_closing(%L, 950)$$, :'pthu'), 'already_closed', 'a day is closed once');
+-- after the FIRST closing (revision 1, nothing superseded) the day is already locked for staff
+reset role; select test.besir();
+select test.throws(format($$select public.record_cash_payment(%L, 100)$$, :'a4'), 'forbidden', 'right after the first closing, Besir cannot record cash for that day');
+reset role; select test.yusuf();
 select test.throws(format($$select public.confirm_daily_closing(%L, 950, '', true)$$, :'pthu'), 'note_required', 'a correction needs a note');
 select public.confirm_daily_closing(:'pthu', 950, 'Found 50 in the drawer', true) as c2 \gset
 select test.ok((select revision = 2 and supersedes = :'c1' and difference_mkd = 0 from public.daily_cash_closings where id = :'c2'), 'correction = new revision 2; revision 1 is kept');

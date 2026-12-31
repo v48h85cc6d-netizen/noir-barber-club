@@ -119,6 +119,19 @@ const tr: AdminDict = {
     errInvalid: 'E-posta veya şifre hatalı.',
     errInactive: 'Bu hesap devre dışı bırakıldı.',
   },
+  /** live database mode (Supabase) */
+  live: {
+    saved: 'Kaydedildi',
+    loading: 'Yükleniyor…',
+    loadError: 'Veriler yüklenemedi. Bağlantıyı kontrol edip tekrar deneyin.',
+    retry: 'Tekrar dene',
+    network: 'Sunucuyla bağlantı yok. Hiçbir şey değiştirilmedi — tekrar deneyin.',
+    sessionExpired: 'Oturumunuzun süresi doldu. Lütfen tekrar giriş yapın.',
+    unknown: 'Bir şeyler ters gitti. Hiçbir şey değiştirilmedi — tekrar deneyin.',
+    errNetwork: 'Sunucuya ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin.',
+    errRate: 'Çok fazla giriş denemesi. Birkaç dakika bekleyip tekrar deneyin.',
+    forgotNote: 'Personel şifrelerini Yusuf yönetir. Sizin için yeni bir şifre belirlemesini isteyin.',
+  },
   nav: {
     reviews: 'Yorumlar',
     overview: 'Genel bakış',

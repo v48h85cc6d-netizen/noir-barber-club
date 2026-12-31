@@ -9,8 +9,12 @@ create schema extensions;
 grant usage on schema extensions to anon, authenticated, service_role;
 create schema auth;
 create table auth.users (id uuid primary key, email text unique, created_at timestamptz default now());
+-- like Supabase: the user id from the request JWT (PostgREST ≥ 10 sets request.jwt.claims; the SQL tests set claim.sub)
 create function auth.uid() returns uuid language sql stable as $$
-  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.sub', true), ''),
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
+  )::uuid
 $$;
 create function auth.role() returns text language sql stable as $$ select current_user::text $$;
 grant usage on schema auth to anon, authenticated, service_role;

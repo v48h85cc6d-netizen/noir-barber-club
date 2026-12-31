@@ -117,7 +117,7 @@ Protection in the demo: a wrong name, a wrong phone and an unknown person all ge
 - One-time dates and recurring weekdays (until changed or removed). A one-time *ON* re-opens a single date of a recurring rule. Two active recurring rules may not share a weekday. Every rule stores who created and last changed it, and when.
 - Existing appointments are never cancelled or changed by availability rules.
 
-**Supabase preparation package** — database migrations, row-level security, functions, seeds and 14 setup documents for the future backend: [docs/supabase/README.md](docs/supabase/README.md). Prepared and tested on a local PostgreSQL (`npm run test:db`, 206 checks); **not connected to any Supabase project yet** — the website still runs the browser demo.
+**Supabase preparation package** — database migrations, row-level security, functions, seeds and 18 setup documents: [docs/supabase/README.md](docs/supabase/README.md). The website also contains a complete **Supabase mode** (`src/lib/supabase.ts`, `src/supabase/*`) that turns on only when a build gets real `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` values — step by step in [docs/supabase/CONNECT_GUIDE.md](docs/supabase/CONNECT_GUIDE.md). Tested locally only (`npm run test:db` 207 checks; `npm run test:e2e:live` with real PostgREST and a **mocked** Auth server); **not connected to any Supabase project yet** — the deployed website still runs the browser demo.
 
 **Cookies & privacy** — first visit: a cookie notice with *Accept all*, *Reject optional cookies* and *Customize preferences* (categories: necessary, functional, analytics, marketing; optional ones off by default). The choice is stored with time and version (`yb.consent`, 12 months) and can be changed via *Cookie settings* in the footer. Consent is enforced in code (`src/lib/consent.ts`): today the only optional item is remembering the language across visits; there are **no analytics or marketing services**, and any added later load only after consent. Footer links to `/privacy`, `/cookies`, `/terms` in all five languages. No legal compliance is claimed — see [docs/COOKIES_PRIVACY.md](docs/COOKIES_PRIVACY.md) for the audit, tests and what still needs legal / provider setup.
 
@@ -179,8 +179,9 @@ netlify/lib/                 booking-mail.ts (rules: validation, dedupe, limits)
   data/                      site details, services, barbers, gallery
 scripts/                     rule tests (npm test)
 docs/                        Phase 2 plan and draft schema
-supabase/                    OLD schema from the earlier NOIR project — not used, superseded (see docs)
+src/lib/supabase.ts, src/supabase/  Supabase mode (client, auth, dashboard store, public services) — off without env values
+supabase/                    migrations, seeds, local tests (tests/, tests/e2e/); old drafts in supabase/archive/
 promo/                       promotional-video tooling (not part of the website; not in the ZIP)
 ```
 
-The whole demo backend sits behind `src/demo/*` and `src/admin/data/store.tsx`. Phase 2 replaces those modules with Supabase calls, and the screens stay as they are.
+The demo backend sits behind `src/demo/*` and `src/admin/data/store.tsx`; the Supabase versions implement the same interfaces (`src/supabase/*`), so the screens stay as they are. Which one runs is decided at build time (docs/supabase/FRONTEND_INTEGRATION.md).

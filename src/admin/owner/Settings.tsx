@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { LanguageSegmented } from '../../components/LanguageSwitcher'
 import { useStore } from '../data/store'
+import { isLive } from '../../lib/supabase'
 import { useAdminT } from '../i18n'
 import { Btn, Card, Field, PageHeader, inputCls, useAct } from '../ui'
 
@@ -53,6 +54,7 @@ export function Settings() {
               ))}
             </ul>
           </Card>
+          {!isLive && (
           <Card title={t.settings.demo}>
             <p className="mb-4 text-sm text-paper/60">{t.settings.demoIntro}</p>
             <div className="flex flex-wrap gap-2">
@@ -62,6 +64,7 @@ export function Settings() {
               </Btn>
             </div>
           </Card>
+          )}
         </div>
 
         <Card title={t.settings.audit} className="xl:col-span-2">

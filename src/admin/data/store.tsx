@@ -15,15 +15,20 @@ import { ruleState } from '../../demo/bookings'
  * only protection.
  */
 export interface Session {
-  mode: 'demo'
+  /** where the data lives: this browser (demo) or the Supabase database */
+  mode: 'demo' | 'supabase'
   userId: string
   name: string
   role: Role
   barberId: BarberId
 }
 
-export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed' | 'paid' | 'already_paid' | 'not_started_pay' | 'day_closed' | 'already_closed' | 'future_day' | 'amount' | 'note_required' | 'rule_conflict'
+export type Refusal = StatusRefusal | 'not_found' | 'no_profile' | 'slot_taken' | 'outside_hours' | 'no_services' | 'details' | 'not_completed' | 'paid' | 'already_paid' | 'not_started_pay' | 'day_closed' | 'already_closed' | 'future_day' | 'amount' | 'note_required' | 'rule_conflict' | LiveRefusal
+/** only with the Supabase database: the request did not reach it, the session ended, or an unexpected error */
+export type LiveRefusal = 'network' | 'session_expired' | 'unknown'
 export type Result = { ok: true } | { ok: false; reason: 'forbidden' | 'invalid'; detail?: Refusal }
+/** The demo answers at once; the database asynchronously. Screens await either. */
+export type MaybeAsync<T> = T | Promise<T>
 
 /**
  * The only status changes staff make by hand. There is no Start, Finish or
@@ -207,32 +212,32 @@ export interface AppointmentInput {
   source: BookingSource
 }
 
-interface Ctx {
+export interface Ctx {
   session: Session
   /** Data already scoped to what this role may see. */
   data: DemoData
-  setStatus: (id: string, status: AppointmentStatus) => Result
-  recordPayment: (id: string, amount: number) => Result
-  clearPayment: (id: string) => Result
+  setStatus: (id: string, status: AppointmentStatus) => MaybeAsync<Result>
+  recordPayment: (id: string, amount: number) => MaybeAsync<Result>
+  clearPayment: (id: string) => MaybeAsync<Result>
   createAppointment: (input: AppointmentInput) => Promise<Result & { id?: string }>
   updateAppointment: (id: string, input: Omit<AppointmentInput, 'source' | 'customer' | 'clientId'>) => Promise<Result>
-  updateClient: (id: string, patch: { firstName: string; lastName: string; phone: string; email?: string; notes: string }) => Result
-  updateService: (id: ServiceRecord['id'], patch: Partial<Pick<ServiceRecord, 'price' | 'duration' | 'active'>>) => Result
-  setBarberHours: (id: BarberId, day: number, hours: Hours | null) => Result
-  addBreak: (id: BarberId, day: number, start: string, end: string) => Result
-  removeBreak: (id: BarberId, breakId: string) => Result
-  addBlock: (id: BarberId, block: Omit<Block, 'id'>) => Result
-  removeBlock: (id: BarberId, blockId: string) => Result
-  updateProfile: (id: BarberId, patch: ProfilePatch) => Result
-  updateBarber: (id: BarberId, patch: BarberPatch) => Result
-  updateSettings: (patch: Partial<Settings>) => Result
-  resetDemo: (empty: boolean) => Result
-  moderateReview: (id: string, action: ReviewAction) => Result
-  confirmClosing: (input: ClosingInput) => Result
-  setDayAvailability: (scope: AvailabilityScope, date: string, off: boolean, note?: string) => Result
-  addWeeklyRule: (scope: AvailabilityScope, weekdays: number[], note: string) => Result
-  updateRule: (scope: AvailabilityScope, id: string, patch: { weekdays?: number[]; note?: string; enabled?: boolean }) => Result
-  deleteRule: (scope: AvailabilityScope, id: string) => Result
+  updateClient: (id: string, patch: { firstName: string; lastName: string; phone: string; email?: string; notes: string }) => MaybeAsync<Result>
+  updateService: (id: ServiceRecord['id'], patch: Partial<Pick<ServiceRecord, 'price' | 'duration' | 'active'>>) => MaybeAsync<Result>
+  setBarberHours: (id: BarberId, day: number, hours: Hours | null) => MaybeAsync<Result>
+  addBreak: (id: BarberId, day: number, start: string, end: string) => MaybeAsync<Result>
+  removeBreak: (id: BarberId, breakId: string) => MaybeAsync<Result>
+  addBlock: (id: BarberId, block: Omit<Block, 'id'>) => MaybeAsync<Result>
+  removeBlock: (id: BarberId, blockId: string) => MaybeAsync<Result>
+  updateProfile: (id: BarberId, patch: ProfilePatch) => MaybeAsync<Result>
+  updateBarber: (id: BarberId, patch: BarberPatch) => MaybeAsync<Result>
+  updateSettings: (patch: Partial<Settings>) => MaybeAsync<Result>
+  resetDemo: (empty: boolean) => MaybeAsync<Result>
+  moderateReview: (id: string, action: ReviewAction) => MaybeAsync<Result>
+  confirmClosing: (input: ClosingInput) => MaybeAsync<Result>
+  setDayAvailability: (scope: AvailabilityScope, date: string, off: boolean, note?: string) => MaybeAsync<Result>
+  addWeeklyRule: (scope: AvailabilityScope, weekdays: number[], note: string) => MaybeAsync<Result>
+  updateRule: (scope: AvailabilityScope, id: string, patch: { weekdays?: number[]; note?: string; enabled?: boolean }) => MaybeAsync<Result>
+  deleteRule: (scope: AvailabilityScope, id: string) => MaybeAsync<Result>
 }
 
 /** What Yusuf enters; every figure is recomputed from the records on save. */
@@ -244,7 +249,7 @@ export interface ClosingInput {
   correction?: boolean
 }
 
-const StoreContext = createContext<Ctx | null>(null)
+export const StoreContext = createContext<Ctx | null>(null)
 const forbidden: Result = { ok: false, reason: 'forbidden' }
 const invalid: Result = { ok: false, reason: 'invalid' }
 const ok: Result = { ok: true }

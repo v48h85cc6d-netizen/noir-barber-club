@@ -5,7 +5,7 @@ import { useBooking } from '../context/booking'
 import { Img } from '../components/Img'
 import { Wordmark } from '../components/Logo'
 import { Button } from '../components/Button'
-import { nextFreeChair, openStatus } from '../lib/schedule'
+import { openStatus, useNextFreeChair } from '../lib/schedule'
 import { scrollToId } from '../lib/scroll'
 import { relativeDay, useI18n } from '../i18n'
 import { usePublicReviews } from '../demo/reviews'
@@ -17,7 +17,8 @@ export function Hero() {
   const { open } = useBooking()
   const { t, fmt } = useI18n()
   const { stats } = usePublicReviews()
-  const [{ status, next }] = useState(() => ({ status: openStatus(), next: nextFreeChair() }))
+  const [{ status }] = useState(() => ({ status: openStatus() }))
+  const next = useNextFreeChair()
 
   useGSAP(
     () => {

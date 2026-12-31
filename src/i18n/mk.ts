@@ -1,6 +1,13 @@
 import type { Dict } from './en'
 
 const mk: Dict = {
+  /** messages used only with the live database (Supabase) */
+  live: {
+    footerDone: 'Резервирано · плаќање во готово во салонот',
+    preview: (phone: string) => `Онлајн резервација · прашања? јави се на ${phone}`,
+    errNetwork: 'Нема врска со системот за резервации. Ништо не е зачувано — обиди се повторно.',
+    errRate: 'Премногу барања од оваа врска или телефонски број. Обиди се подоцна или јави се во салонот.',
+  },
   meta: {
     title: 'Yusuf Barber — Закажи бербер онлајн',
     description: 'Yusuf Barber — фејд, класично шишање и уредување брада. Закажи кај Yusuf или Besir онлајн и плати во готово во салонот.',

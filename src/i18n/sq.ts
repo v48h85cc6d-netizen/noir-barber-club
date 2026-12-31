@@ -1,6 +1,13 @@
 import type { Dict } from './en'
 
 const sq: Dict = {
+  /** messages used only with the live database (Supabase) */
+  live: {
+    footerDone: 'U rezervua · pagesa me para në dorë në sallon',
+    preview: (phone: string) => `Rezervim online · pyetje? telefono ${phone}`,
+    errNetwork: 'Nuk ka lidhje me sistemin e rezervimeve. Asgjë nuk u ruajt — të lutem provo përsëri.',
+    errRate: 'Shumë kërkesa nga kjo lidhje ose ky numër telefoni. Të lutem provo më vonë ose telefono sallonin.',
+  },
   meta: {
     title: 'Yusuf Barber — Rezervo berberin online',
     description: 'Yusuf Barber — fade, prerje klasike dhe rregullim mjekre. Rezervo te Yusufi ose Besiri online dhe paguaj me para në dorë në lokal.',

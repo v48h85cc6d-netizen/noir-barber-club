@@ -1,6 +1,13 @@
 import type { Dict } from './en'
 
 const de: Dict = {
+  /** messages used only with the live database (Supabase) */
+  live: {
+    footerDone: 'Gebucht · Bezahlung bar im Salon',
+    preview: (phone: string) => `Online-Buchung · Fragen? Ruf ${phone} an`,
+    errNetwork: 'Keine Verbindung zum Buchungssystem. Es wurde nichts gespeichert — bitte versuche es erneut.',
+    errRate: 'Zu viele Anfragen von dieser Verbindung oder Telefonnummer. Bitte versuche es später erneut oder ruf im Salon an.',
+  },
   meta: {
     title: 'Yusuf Barber — Termin online buchen',
     description: 'Yusuf Barber — Fades, klassische Haarschnitte und Bartpflege. Bei Yusuf oder Besir online buchen und bar im Laden bezahlen.',

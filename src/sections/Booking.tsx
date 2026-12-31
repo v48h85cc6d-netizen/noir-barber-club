@@ -6,6 +6,7 @@ import { useI18n } from '../i18n'
 import { SectionLabel } from '../components/SectionLabel'
 import { Button } from '../components/Button'
 import { site } from '../data/site'
+import { isLive } from '../lib/supabase'
 
 const perkIcons = [BellRing, RefreshCcw, CreditCard]
 
@@ -21,7 +22,7 @@ export function Booking() {
         <div className="flex items-center justify-between">
           <SectionLabel index="02">{t.booking.label}</SectionLabel>
           <span data-reveal="fade" className="label hidden text-ink/45 sm:block">
-            {t.booking.preview(site.phone)}
+            {isLive ? t.live.preview(site.phone) : t.booking.preview(site.phone)}
           </span>
         </div>
 

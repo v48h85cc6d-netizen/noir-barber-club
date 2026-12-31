@@ -29,7 +29,8 @@ Dashboard → SQL Editor → New query. Paste and **Run** each file **in this or
 | 12 | `012_reviews.sql` | submit, public reviews, stats, moderation | 010 |
 | 13 | `013_storage.sql` | buckets + storage policies | 007 |
 | 14 | `014_audit_and_triggers.sql` | audit triggers, price history, append-only guards | 007 |
-| 15 | `015_grants.sql` | final privileges — **must be last** | all |
+| 15 | `015_grants.sql` | final privileges (after all table/function definitions) | all |
+| 16 | `016_fix_day_closed_check.sql` | fix: staff cannot record cash for a day closed once (found by the local E2E); `create or replace` keeps the grants of 015 | 011, 015 |
 
 If **013** fails with a permission error on `storage.objects`, create the buckets/policies in the Storage UI instead
 (STORAGE_SETUP.md) and continue with 014.
@@ -38,8 +39,8 @@ If **013** fails with a permission error on `storage.objects`, create the bucket
 ```bash
 npx supabase login
 npx supabase link --project-ref <project-ref>
-npx supabase migration list          # all 15 should show as local-only
-npx supabase db push                 # applies 001…015 in order
+npx supabase migration list          # all 16 should show as local-only
+npx supabase db push                 # applies 001…016 in order
 ```
 File names `001_…sql` match the CLI pattern `<digits>_<name>.sql`; later CLI-created migrations sort after them.
 
@@ -61,9 +62,10 @@ Then **Advisors → Security Advisor**: there should be no errors (warnings must
 Upload `yusuf/portrait.webp` and `besir/portrait.webp` to `barber-photos`, then set `barbers.photo_path`.
 
 ## 5. Netlify
-Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (ENVIRONMENT_SETUP.md). They do nothing until the frontend switch is deployed.
+Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (ENVIRONMENT_SETUP.md). **The next build with these values switches the
+website to Supabase mode** — follow CONNECT_GUIDE.md (draft deploy first, Production only after INTEGRATION_TESTING.md parts B–C).
 
 ## Rollback
-Nothing on the live website depends on Supabase until the frontend switch. If an install goes wrong on the new, empty
+Nothing on the live website depends on Supabase until a build with the two values is deployed. If an install goes wrong on the new, empty
 project, the simplest clean rollback is to delete that project and start again — **do not** run ad-hoc `DROP` commands on a
 project that already holds real bookings. After go-live, changes are made only with new, additive migrations.

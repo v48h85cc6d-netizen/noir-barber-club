@@ -6,6 +6,7 @@ import { useDb } from '../demo/db'
 import { cancelByCustomer, findMyAppointments, type CustomerView, type Person } from '../demo/bookings'
 import { endTime } from '../lib/schedule'
 import { useI18n } from '../i18n'
+import { isLive } from '../lib/supabase'
 import { DemoNote, Drawer, DrawerHeader, ease } from './BookingWidget'
 import { SummaryRow } from './Summary'
 
@@ -33,10 +34,14 @@ function ManageFlow({ initial }: { initial?: Person }) {
   const [list, setList] = useState<CustomerView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const search = (p: Person) => {
+  const [searching, setSearching] = useState(false)
+  const search = async (p: Person) => {
     if (!p.firstName.trim() || !p.lastName.trim() || !p.phone.trim()) return setError(t.manage.errRequired)
-    const r = findMyAppointments(p)
-    if (!r.ok) return setError(r.error === 'rate_limited' ? t.manage.errRate : t.manage.errInvalid)
+    if (searching) return
+    setSearching(true)
+    const r = await findMyAppointments(p)
+    setSearching(false)
+    if (!r.ok) return setError(r.error === 'rate_limited' ? t.manage.errRate : r.error === 'network' ? t.live.errNetwork : t.manage.errInvalid)
     if (!r.appointments.length) {
       setList(null)
       return setError(t.manage.errNotFound)
@@ -48,13 +53,14 @@ function ManageFlow({ initial }: { initial?: Person }) {
 
   // right after booking: search straight away with the details just used
   useEffect(() => {
-    if (initial) search(initial)
+    if (initial) void search(initial)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // live: a status set at the shop shows up without searching again (same details, no extra search counted)
   useEffect(() => {
-    if (!person) return
+    // (demo only: the database is not searched again in the background — every search counts towards its limit)
+    if (!person || isLive) return
     const r = findMyAppointmentsLive(person)
     if (r) setList(r)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,7 +94,7 @@ function ManageFlow({ initial }: { initial?: Person }) {
             <form
               onSubmit={(e) => {
                 e.preventDefault()
-                search(form)
+                void search(form)
               }}
               className="mt-7 grid gap-5"
               noValidate
@@ -108,7 +114,7 @@ function ManageFlow({ initial }: { initial?: Person }) {
                 <span className="label text-paper/45">{t.manage.phoneLabel}</span>
                 <input type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder={t.steps.placeholders.phone} autoComplete="tel" maxLength={22} className={box} data-testid="manage-phone" />
               </label>
-              <button type="submit" className="group/btn flex h-11 items-center gap-2 self-start rounded-full bg-paper pl-5 pr-1.5 text-sm font-medium text-ink" data-testid="manage-find">
+              <button type="submit" disabled={searching} aria-busy={searching} className="group/btn flex h-11 items-center gap-2 self-start rounded-full bg-paper pl-5 pr-1.5 text-sm font-medium text-ink" data-testid="manage-find">
                 {t.manage.find}
                 <span className="grid size-8 place-items-center rounded-full bg-ink text-paper">
                   <ArrowRight className="size-4" strokeWidth={1.75} />
@@ -126,7 +132,7 @@ function ManageFlow({ initial }: { initial?: Person }) {
 /** Re-read the list for details that already matched (does not count as a new search). */
 function findMyAppointmentsLive(p: Person): CustomerView[] | null {
   const r = findMyAppointments(p, new Date(), { live: true })
-  return r.ok ? r.appointments : null
+  return !(r instanceof Promise) && r.ok ? r.appointments : null
 }
 
 function AppointmentList({ list, person, onChanged, onError, onAgain }: { list: CustomerView[]; person: Person; onChanged: (v: CustomerView) => void; onError: (e: string | null) => void; onAgain: () => void }) {
@@ -189,14 +195,17 @@ function AppointmentCard({ a, person, onChanged, onError }: { a: CustomerView; p
     if (busy) return
     setBusy(true)
     // name + phone are checked again inside the write
-    const res = await cancelByCustomer(a.id, { person })
+    const res = await cancelByCustomer(a.id, { person }, undefined, a)
     setBusy(false)
     setConfirming(false)
     if (res.ok) {
       setJustCancelled(true)
       onError(null)
       onChanged(res.view)
-    } else onError(res.error === 'too_late' ? t.manage.errTooLate : res.error === 'already_cancelled' ? t.manage.errAlready : t.manage.errNotFound)
+    } else
+      onError(
+        res.error === 'too_late' ? t.manage.errTooLate : res.error === 'already_cancelled' ? t.manage.errAlready : res.error === 'rate_limited' ? t.manage.errRate : res.error === 'network' ? t.live.errNetwork : t.manage.errNotFound,
+      )
   }
 
   return (

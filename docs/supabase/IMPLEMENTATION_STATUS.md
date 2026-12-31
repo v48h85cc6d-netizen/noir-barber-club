@@ -1,63 +1,52 @@
-# Implementation status (30 Dec 2026)
+# Implementation status (31 Dec 2026)
 
-**Supabase is NOT connected.** The live website runs the Phase 1 browser demo: all "data" lives in each visitor's own
-browser (`localStorage`). Nothing a customer does reaches the shop yet. This package prepares the database; the
-frontend switch is a separate, later step.
+**Supabase is NOT connected and NOT production-ready.** No Supabase project exists. The live website runs the
+Phase 1 browser demo (data in each visitor's `localStorage`). What changed now: the website contains a complete
+**Supabase mode** that turns on only when a build gets the two public values (CONNECT_GUIDE.md). It was tested
+end to end against a local stand-in (real migrations, real PostgREST, mocked Auth) — not against Supabase.
 
-## 1. Feature audit of the current website
+## 1. Feature audit
+Legend — **Demo**: works in the browser only (today). **Ready**: implemented for Supabase and tested on the local
+stand-in. **Real project**: still needs testing on the real project (INTEGRATION_TESTING.md parts B–C).
 
-Legend — **Works**: works as intended today. **Demo**: the UI and its rules work, but data stays in that one browser
-(not shared, not secure). **Needs backend**: requires Supabase (prepared here).
-
-| Feature | Today | Why / evidence | Prepared in this package |
+| Feature | Today (demo build) | Supabase mode | Database |
 | --- | --- | --- | --- |
-| Public website, sections, design | Works | static React site on Netlify | — |
-| Website language system (sq, mk, tr, en, de) | Works | frontend dictionaries; choice kept long-term only with functional consent | — (stays frontend) |
-| Cookie consent & privacy pages | Works | `src/lib/consent.ts`, `/privacy`, `/cookies`, `/terms`; no optional services exist | session item to add at switch (RLS_SECURITY.md) |
-| Business location | Works | address + Apple Maps link (external link only) | — |
-| Background music | Works | self-hosted MP3, starts on first tap | — |
-| Barber profiles & photos | Works (static) / Demo (edits) | photos in `public/barbers/`; profile edits only in that browser | `barbers`, `update_my_barber_profile`, storage buckets |
-| Services, prices, durations | Works (static) / Demo (edits) | price list in code; dashboard edits only local | `services`, `service_price_history` |
-| Customer booking | Demo | saved in the visitor's browser; the shop never sees it | `create_booking`, slots, calendar, race-safe |
-| Customer appointment lookup | Demo | only finds bookings made in the same browser; rate limit stored in the browser (bypassable) | `find_my_appointments`, `cancel_my_appointment`, server rate limits |
-| Appointment scheduling (dashboards) | Demo | owner/staff see only that browser's data | `appointments`, status/booking/reschedule functions |
-| Barber availability ON/OFF | Demo | rules stored locally | `barber_availability`, `set_barber_day` |
-| Global booking availability | Demo | rules stored locally | `booking_restrictions`, `set_booking_day` |
-| Cash payment workflow | Demo | local records | `payments`, `record_cash_payment`, `void_cash_payment` |
-| Daily cash closing | Demo | local records | `daily_cash_closings`, `confirm_daily_closing` |
-| Revenue reports | Demo | computed from local data | `revenue_report`, `payment_history`, `get_day_cash_summary` |
-| Customer reviews | Demo | a review is visible only in the browser that wrote it (after local approval) | `submit_review`, public functions |
-| Review moderation | Demo | local | `moderate_review`, moderation log |
-| `/login` (Owner Yusuf, Staff Besir) | Demo — **not secure** | accounts and salted SHA-256 hashes in `localStorage`; anyone with the browser can change them | Supabase Auth + `staff_profiles` (AUTHENTICATION.md) |
-| Route protection `/admin/owner/*`, `/admin/barber/*` | Works as UX | guard redirects correctly (tested on draft + live), but data is local | real protection = RLS + functions |
-| Customer notifications | Not active | booking emails were removed (customers give no email); a Netlify function can resend for **older** bookings with an email, only if `RESEND_API_KEY` is set in Netlify | `notifications` table (no sender) |
-| Audit log | Demo | local list | `audit_log`, triggers, insert-only |
+| Public website, design, languages, cookies, location, music | Works | unchanged (17 screens pixel-identical) | — |
+| Barbers & prices on the site | static | Ready — read from `barbers`/`services` | anon: selected columns |
+| Customer booking (no email) | Demo | Ready — `create_booking`, shop time, overlap refused | race-tested |
+| Calendar (global "No bookings", barber OFF) | Demo | Ready — `get_bookable_days` / `get_available_slots` | |
+| My appointments (first + last name + phone) | Demo | Ready — `find_my_appointments`, `cancel_my_appointment` | rate-limited |
+| `/login` Yusuf / Besir | Demo, **not secure** | Ready — Supabase Auth, Remember me, refresh, logout | `staff_profiles` |
+| Protected routes / owner vs staff redirects | Works as UX | Ready — same `Guard`; data protected by RLS | RLS |
+| Appointments (create, status, reschedule, customer edit) | Demo | Ready | functions + RLS |
+| Global availability, barber ON/OFF (owner only) | Demo | Ready — Besir views his own | functions + RLS |
+| Cash, revenue, daily closing (Yusuf only; Besir own figures) | Demo | Ready — figures recomputed in the database | append-only |
+| Reviews (no code), moderation, Besir own approved | Demo | Ready | `submit_review`, `moderate_review` |
+| Barber profiles, services/prices, hours, breaks, time off, settings | Demo | Ready | RLS (owner) |
+| Barber photo upload | static files | **not wired** (site photos used) | buckets exist |
+| Notifications (email/SMS) | not active | not active (NOTIFICATIONS_AND_ABUSE.md) | outbox table only |
+| Audit log | Demo | Ready (owner reads) | triggers |
 
-## 2. What is ready (tested locally, 206 checks)
-- 15 ordered migrations: all tables, constraints, indexes, RLS, functions, triggers, storage, privileges.
-- Seeds: reference data and staff linking (no passwords).
-- Security: default-deny privileges; owner/staff/visitor separation; append-only money and log tables.
-- Booking overlap prevention (lock + exclusion constraint; race-tested).
-- Server-side lookup, cancellation, reviews with rate limits that also count failed attempts.
-- Documentation (14 files) and `.env.example`.
+## 2. Verified (local, 31 Dec 2026)
+- `npm test` 136 + 45 + 63 passed · `npm run test:db` 207 checks · `npm run test:e2e:live` contract 310 + browser 77
+  (local mock) · type check clean · lint without errors · `npm run build` ok (supabase-js in its own chunk).
+- Demo regression: 17 demo screens (public, booking, lookup, `/login`, legal, owner and barber dashboards)
+  pixel-identical to the previous version (clock frozen for the appointment view).
+- **Bug found and fixed by the E2E:** staff could record cash for a day closed once (row `is not null` on a closing
+  whose `supersedes` is null). Fix: `016_fix_day_closed_check.sql` + a new SQL test that fails without it.
 
-## 3. What still requires manual configuration (you, in the dashboard)
-- Create the project (EU region), Auth settings (sign-up off, URLs), the two users and their passwords.
-- Storage policies in the UI if the SQL editor refuses them.
-- Netlify variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
-- Backups per your plan (BACKUP_AND_RECOVERY.md).
-- Legal: update Privacy/Cookie policy texts at the switch (Supabase as processor, region, retention) — see docs/COOKIES_PRIVACY.md.
+## 3. Still requires a real project / manual configuration (you)
+- Create the project (EU), Auth settings (sign-up off, URLs), the two users and their passwords, run 001–016 + seeds.
+- Netlify variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (draft contexts first).
+- INTEGRATION_TESTING.md parts B and C — especially **B4** (which header gives the visitor's address to the rate
+  limits), real Auth behaviour, phones, and two devices sharing data.
+- Privacy policy texts (Supabase as processor, region, retention) before production; backups (BACKUP_AND_RECOVERY.md).
 
-## 4. Not done yet / limitations (honest list)
-- **Frontend switch not written.** The screens still call the demo store. Plan: add `src/lib/supabase.ts` (client with the
-  Remember-me storage), an auth service implementing the existing `AuthService` interface with Supabase, and a store
-  implementation that maps each action to the RPCs listed in BOOKING_SYSTEM.md / PAYMENTS_AND_CASH_CLOSING.md. The screens,
-  `/login` and both dashboard routes stay unchanged. Cannot be tested without a project.
-- **Rate-limit address header** must be verified on the real project (RLS_SECURITY.md, TESTING_CHECKLIST.md B4).
-- **Owner direct edits** of working hours / settings are protected by RLS but validated only by table constraints (no
-  "existing appointments outside new hours" warning in the database; the dashboard shows that today).
-- **Notifications:** the table exists; no SMS/email sender is configured or written.
-- **No CAPTCHA** on public functions (optional later).
-- **Data import:** demo data in browsers is not migrated (it is sample data); real data starts empty.
-- **Supabase specifics** (Auth tokens, PostgREST, storage service, Security Advisor) are only simulated locally — see
-  TESTING_CHECKLIST.md parts A–C.
+## 4. Limitations (honest list)
+- Calendar shows only free times in Supabase mode; no realtime (30 s refresh); photo upload not wired; no
+  password-reset page; "cancelled by shop/customer" not shown in My appointments; fixed reason for "undo cash";
+  dashboard times use the device's time zone (Skopje assumed).
+- On real Supabase, an access token copied before logout stays valid until it expires (default 1 hour).
+- No CAPTCHA (do not enable Auth CAPTCHA until the login form sends a token).
+- Demo data in browsers is not migrated; the real database starts with reference data only.
+- The demo code is kept (as requested) until the real project has passed testing; remove it only after that.

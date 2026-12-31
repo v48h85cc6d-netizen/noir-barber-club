@@ -13,7 +13,8 @@ import {
 import { Img } from '../components/Img'
 import type { Appointment } from './data/types'
 import { apptState, type ApptState } from './data/select'
-import type { Refusal, Result } from './data/store'
+import type { MaybeAsync, Refusal, Result } from './data/store'
+import { isLive } from '../lib/supabase'
 import { useAdminT } from './i18n'
 
 export const ease = [0.16, 1, 0.3, 1] as const
@@ -343,9 +344,14 @@ export function useAct() {
     amount: c.amount,
     note_required: c.noteRequired,
     rule_conflict: c.ruleConflict,
+    network: t.live.network,
+    session_expired: t.live.sessionExpired,
+    unknown: t.live.unknown,
   }
-  return (r: Result, okText?: string) => {
-    if (r.ok) toast(okText ?? c.savedDemo)
+  // the database answers asynchronously: the outcome is shown when it arrives
+  return async (pending: MaybeAsync<Result>, okText?: string) => {
+    const r = await pending
+    if (r.ok) toast(okText ?? (isLive ? t.live.saved : c.savedDemo))
     // the specific reason when there is one; the generic role message only for real role refusals
     else toast(r.detail ? details[r.detail] : r.reason === 'forbidden' ? c.forbidden : c.invalid, 'error')
     return r.ok

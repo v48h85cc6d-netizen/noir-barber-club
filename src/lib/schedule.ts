@@ -1,4 +1,8 @@
+import { useState } from 'react'
 import { hours } from '../data/site'
+import { nextFreeChair } from '../demo/bookings'
+import { isLive } from './supabase'
+import { useLiveNextChair } from '../supabase/public'
 
 export { toKey, fromKey } from '../demo/bookings'
 
@@ -8,8 +12,15 @@ const toMin = (t: string) => {
 }
 const toTime = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
 
-/** Availability now comes from the demo booking service (real bookings in this browser). */
-export { nextFreeChair } from '../demo/bookings'
+/** Availability comes from the booking service: the database when connected, otherwise the browser demo. */
+export { nextFreeChair }
+
+/** The earliest free start for the homepage (computed once per page in the demo; from the database when live). */
+export function useNextFreeChair() {
+  const [demo] = useState(() => (isLive ? null : nextFreeChair()))
+  const live = useLiveNextChair()
+  return isLive ? (live ?? null) : demo
+}
 
 export const endTime = (time: string, duration: number) => toTime(toMin(time) + duration)
 

@@ -1,21 +1,25 @@
 # YUSUF BARBER — Supabase preparation package
 
-**Status (30 Dec 2026): prepared and tested locally — NOT connected to Supabase.**
+**Status (31 Dec 2026): database AND website integration prepared and tested locally — NOT connected to Supabase.**
 No Supabase project exists yet, nothing was installed anywhere, and the live website still runs the
-browser-only demo. Every SQL file was executed and tested on a throwaway PostgreSQL 16 database with a
-small stand-in for Supabase's auth/storage schemas (206 automated checks, `npm run test:db`).
+browser-only demo. Every SQL file was tested on a throwaway PostgreSQL 16 database with a small stand-in for
+Supabase's auth/storage schemas (207 checks, `npm run test:db`). The website's Supabase mode was tested end to end
+against real PostgREST + those migrations with a mocked Auth server (310 contract + 77 browser checks,
+`npm run test:e2e:live`). **Start here: [CONNECT_GUIDE.md](CONNECT_GUIDE.md).**
 
 ## What is in the package
 
 | Path | What it is |
 | --- | --- |
-| `supabase/migrations/001…015_*.sql` | The database: tables, constraints, row-level security, functions, storage, audit, privileges. Run once, in order. |
+| `supabase/migrations/001…016_*.sql` | The database: tables, constraints, row-level security, functions, storage, audit, privileges. Run once, in order. |
 | `supabase/seed/001_reference_data.sql` | Barbers, services/prices/durations, opening hours, booking settings (from the current website). No customers. |
 | `supabase/seed/002_link_staff_accounts.sql` | Links the Auth users yusuf@icloud.com (owner) and besir@icloud.com (staff). No passwords. |
 | `supabase/tests/` | Local test harness (stand-in + 7 test files + a race test). **Never run on Supabase.** |
+| `supabase/tests/e2e/` | Local end-to-end test of the website in Supabase mode (mock Auth) + contract check |
+| `src/lib/supabase.ts`, `src/supabase/*` | The website's Supabase client, auth, dashboard store and public services (FRONTEND_INTEGRATION.md) |
 | `supabase/archive/` | Superseded drafts, kept for history. Not installed. |
 | `.env.example` | Variable names with placeholders only. |
-| `docs/supabase/*.md` | This documentation (14 files). |
+| `docs/supabase/*.md` | This documentation (18 files). |
 
 ## Documents
 
@@ -35,6 +39,10 @@ small stand-in for Supabase's auth/storage schemas (206 automated checks, `npm r
 | 12 | [TESTING_CHECKLIST.md](TESTING_CHECKLIST.md) | What to test after connecting |
 | 13 | [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) | Backups |
 | 14 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | Audit of every feature: ready / frontend-only / manual |
+| 15 | [CONNECT_GUIDE.md](CONNECT_GUIDE.md) | **Step-by-step: project → env values → local → draft → production → custom domain** |
+| 16 | [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) | How the website uses Supabase: files, auth, every action → function, errors, limits |
+| 17 | [INTEGRATION_TESTING.md](INTEGRATION_TESTING.md) | Local mock tests vs. tests on the real project |
+| 18 | [NOTIFICATIONS_AND_ABUSE.md](NOTIFICATIONS_AND_ABUSE.md) | Email/SMS state, SMS OTP option, CAPTCHA, rate limits |
 
 ## Architecture in one paragraph
 
@@ -50,8 +58,8 @@ anywhere** — nothing privileged runs in the browser or in Netlify.
 
 1. You create the Supabase project (EU region, e.g. Frankfurt) and set Auth settings (no public sign-up).
 2. You create the two Auth users and set their passwords in the dashboard.
-3. Together: run migrations 001–015, seed 001, seed 002; create storage policies if the SQL editor refuses them.
-4. Together: run the post-install checks (TESTING_CHECKLIST.md, part A).
-5. Then the frontend switch (not done yet): replace the demo data layer with Supabase calls, keeping every
-   screen, `/login` and both dashboard routes (plan in IMPLEMENTATION_STATUS.md).
-6. Test on a Netlify **draft** deploy with both accounts, then decide on production.
+3. Together: run migrations 001–016, seed 001, seed 002; create storage policies if the SQL editor refuses them.
+4. Together: run the post-install checks (TESTING_CHECKLIST.md, part A; INTEGRATION_TESTING.md part B).
+5. Enter the two public values (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) — the frontend switch is already
+   written; no rebuild of the website design is needed (CONNECT_GUIDE.md).
+6. Test on a Netlify **draft** deploy with both accounts (INTEGRATION_TESTING.md part C), then decide on production.

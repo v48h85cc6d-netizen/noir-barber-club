@@ -1,8 +1,9 @@
 # Testing checklist
 
 ## Already done (local, no Supabase) — `npm run test:db`
-All 15 migrations + seeds installed on PostgreSQL 16 with a Supabase stand-in; **206 automated checks passed**
-(30 Dec 2026), including an 8-connection race on one slot. Files: `supabase/tests/10…60`, `concurrency.sh`.
+All 16 migrations + seeds installed on PostgreSQL 16 with a Supabase stand-in; **207 automated checks passed**
+(31 Dec 2026), including an 8-connection race on one slot. The website in Supabase mode: `npm run test:e2e:live`
+(local mock, see INTEGRATION_TESTING.md, which also has the full list for the real project). Files: `supabase/tests/10…60`, `concurrency.sh`.
 
 | Area | Covered locally |
 | --- | --- |
@@ -18,7 +19,7 @@ All 15 migrations + seeds installed on PostgreSQL 16 with a Supabase stand-in; *
 The stand-in is **not** Supabase: Auth, PostgREST, request headers and the real storage service are only simulated.
 
 ## A. Right after installing on Supabase (SQL editor / dashboard)
-- [ ] A1 All 15 migrations and 2 seeds ran without error (or storage policies created in the UI).
+- [ ] A1 All 16 migrations and 2 seeds ran without error (or storage policies created in the UI).
 - [ ] A2 The quick checks in MIGRATION_GUIDE.md §3 give the expected results.
 - [ ] A3 Security Advisor: no errors.
 - [ ] A4 Authentication: sign-up disabled; trying to sign up a new email from the browser is refused.
@@ -33,7 +34,7 @@ The stand-in is **not** Supabase: Auth, PostgREST, request headers and the real 
 - [ ] B5 Two parallel `create_booking` calls for one slot → one succeeds, one `slot_taken`.
 - [ ] B6 Storage: public URL of a photo loads; upload as Besir is refused.
 
-## C. After the frontend switch — on a Netlify **draft** deploy (desktop + phone)
+## C. On a Netlify **draft** deploy in Supabase mode (desktop + phone) — detailed version: INTEGRATION_TESTING.md part C
 - [ ] C1 `/login`: Yusuf → `/admin/owner/overview`; Besir → `/admin/barber/today`; wrong password refused.
 - [ ] C2 Remember me on: still signed in after closing/reopening the browser; off: signed out after closing.
 - [ ] C3 Reload and new tab keep the session; logout ends it in all tabs.

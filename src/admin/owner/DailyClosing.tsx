@@ -57,9 +57,9 @@ export function DailyClosing() {
   const when = (iso: string) => `${fmt.date(new Date(iso), { day: 'numeric', month: 'short', year: 'numeric' })} ${hhmm(iso)}`
   const barberName = (id: string) => data.barbers.find((b) => b.id === id)?.name ?? id
 
-  const submit = () => {
+  const submit = async () => {
     if (counted === null) return
-    const okk = act(confirmClosing({ date: key, actual: counted, notes, correction: !!closing }), t.closing.saved)
+    const okk = await act(confirmClosing({ date: key, actual: counted, notes, correction: !!closing }), t.closing.saved)
     if (okk) {
       setReview(false)
       setCorrecting(false)
